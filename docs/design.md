@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, upper 95% bound | 8.7% from 33 groups on the feasibility projects (0 contradicted, pass 2), but 28 of those groups come from projects the rules were tuned on; 45% from the 5 that were not | Held-out per-group bound published unchanged as the headline, tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 8.7% from 33 groups on the feasibility projects (0 contradicted, pass 2), but 30 of those groups come from projects the rules were tuned on; 63% from the 3 that were not | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | Not tested | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -90,7 +90,7 @@ vexproof already has the right trust model; what it lacks is reach, evidence and
 | --- | --- | --- |
 | Most alerts stay open | 172 of 231 open | Agent loop |
 | Accuracy rests on a tiny sample | 14 hand labels, two Django projects | Evaluation plan |
-| The false-clear claim is weak | 33 groups bound the rate below 8.7%, but only 5 come from projects the rules were not tuned on, a held-out bound near 45% | Evaluation plan |
+| The false-clear claim is weak | 33 groups bound the rate below 8.7%, but only 3 come from projects the rules were not tuned on, a held-out bound near 63% | Evaluation plan |
 | A wrong pick with a real quote can pass | The verifier checks grounding, not meaning | Agent loop, verifier contract |
 | No tool use, no MCP, no Claude | The model only picks among candidates | Provider layer, MCP server |
 | Untrusted text reaches the model untested | Advisories and commits are attacker-writable | Security and threat model |
@@ -497,7 +497,7 @@ The benchmark is a deliverable in its own right: a public, versioned dataset and
 
 **Statistics**
 
-With zero misses in n independent trials, the 95% upper bound on the false-clear rate is about 3 divided by n. Clears are not independent trials. The unit is the module, because a closure error happens per module, as a missing rule for how one module loads, and every clear that rests on that module fails with it. So a group joins clears that share a deciding module within the same package version.
+With zero misses in n independent trials, the exact 95% upper bound on the false-clear rate is `1 - 0.05^(1/n)` (about 3 divided by n when n is large; `3/n` overstates it when n is small). It is an approximate bound, not a formal guarantee: groups are treated as independent, and the residual dependence between them (shared framework conventions, shared code, close package versions) is not measured, so the figure is probably optimistic. Clears are not independent trials. The unit is the module, because a closure error happens per module, as a missing rule for how one module loads, and every clear that rests on that module fails with it. So a group joins clears that share a deciding module within the same package version.
 
 The grouping rule moves the result a long way. An independent recount on both scans gave 24 groups on 18 November (about 12.5%) and 20 under the pick-independent rule (about 15%); grouping by package version alone would give 5 groups and about 60%. An earlier hand count in this doc (14 and 12 groups, about 21%) grouped across package versions, used incomplete module lists, and could not be reproduced. The grouping now goes into `vexproof eval` as code, and this doc quotes its output once that exists; until then the figures above are provisional.
 
@@ -522,7 +522,7 @@ At least 30 cases across the untrusted inputs: instructions in advisory text, co
 **CI gate**
 
 - Every pull request replays the recorded responses for a fixed subset and fails on any change in verdicts.
-- A weekly job runs the live benchmark on the held-out set and fails if false clears rise above zero, pick accuracy drops more than 3 points, or cost per alert rises more than 20%.
+- A weekly job runs the live benchmark on the tuning set and fails if false clears rise above zero, pick accuracy drops more than 3 points, or cost per alert rises more than 20%. It never runs on the held-out set, whose results are seen only at a release (the dataset's `HELD-OUT.md`).
 - Prompt and tool-description changes bump the prompt version, which invalidates the cache for affected tasks.
 
 **Debugging aids**
@@ -617,9 +617,19 @@ when n is small.
 | 28 | Tuning: shop, justdjango, healthchecks, babybuddy, whose rules were written against their code and sweeps | 10.1% |
 | 5 | Not tuned on: djangogirls (2) and fastapi-realworld (3), all package-level clears | 45.1% |
 
-- **Headline:** the held-out per-group bound, run once per release and published unchanged
-  (ADR 0019). With today's projects it is about 45%, and it is stated as that before the
-  benchmark is built.
+**Restated 30 November**, when the benchmark dataset was set up
+([py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench)): djangogirls
+and netbox moved to tuning, because rules for django-extensions and gunicorn were written
+because those projects were blocked (both rules dropped). That gives 30 tuning groups (9.5%) and
+3 held-out groups from hand-picked projects (fastapi-realworld, 63.2%). All bounds here are
+approximate 95% upper bounds assuming independent groups.
+
+- **Headline:** the held-out per-group bound from projects chosen by the dataset's fixed
+  selection rule (`SELECTION.md`, version 1, frozen 30 November), run once at `v1.0.0` and
+  published unchanged (ADR 0019). Its size is not known in advance, because nobody runs a tool
+  on those projects before then. The 13 hand-picked held-out projects had their blocker lists
+  read in the feasibility passes, so they are reported as a separate tier and never pooled into
+  the headline.
 - **Beside it:** the tuning-set bound, about 10%, always labelled as tuning and never quoted
   alone.
 - **Long-run goal:** below 2%, about 150 held-out groups. Pass 2 shows what limits them: ten of
@@ -632,13 +642,13 @@ is contradicted; the repeated pass reports the groups available.
 
 ### Phase 1: Benchmark (weeks 1 to 3, from 28 Nov)
 
-Begin with a two-day feasibility check before any labelling: confirm each candidate project installs and runs its tests from a lockfile or container, then run the current pipeline and count deterministic clears. If ten projects will not install, go ahead with six. Count independent groups, not clears. If they yield fewer than 150 groups, restate the false-clear target for the number available (60 groups gives a 5% bound) before the benchmark is built, not after (restated on 21 November: Phase 1a, "False-clear target"), and prefer adding projects with different package versions over adding alerts.
+Begin with a two-day feasibility check before any labelling: confirm each candidate project installs and runs its tests from a lockfile or container, then run the current pipeline and count deterministic clears. (From 30 November, projects chosen by the selection rule are not scanned before `v1.0.0`; only installing is checked, as part of the rule.) If ten projects will not install, go ahead with six. Count independent groups, not clears. If they yield fewer than 150 groups, restate the false-clear target for the number available (60 groups gives a 5% bound) before the benchmark is built, not after (restated on 21 November: Phase 1a, "False-clear target"), and prefer adding projects with different package versions over adding alerts.
 
-- [ ] Choose and pin 10 or more third-party projects
+- [x] Choose and pin 10 or more third-party projects: 17 hand-picked projects pinned (6 tuning, 11 held-out) in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), with a frozen rule (`SELECTION.md` v1) that adds up to 30 held-out projects, and a held-out protocol (`HELD-OUT.md`): held-out workloads and labels are written in a separate curation role that never sees vexproof, sealed in a private repository with a published hash, and released with the `v1.0.0` results
 - [ ] Build the tracing harness and workload scripts per project
 - [ ] Label 100 or more advisories and confirm each by a second method
 - [ ] Implement `vexproof bench` with the metrics and both confidence bounds, per clear and per module group, with the grouping rule in code
-- [ ] Publish baseline results for the current pipeline
+- [ ] Publish baseline results for the current pipeline on the tuning set; the held-out baseline is part of the `v1.0.0` evaluation, since publishing held-out results spends the set
 
 Acceptance: the benchmark repo is public with a licence and a changelog; the baseline report is reproducible from one command.
 
