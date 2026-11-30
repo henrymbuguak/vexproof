@@ -10,7 +10,7 @@ tuned on the cases they are scored on. A leaked split cannot be repaired after t
 
 ## Decision
 - Whole projects are held out, chosen by a fixed rule written before any candidate was looked
-  at (`SELECTION.md` in the dataset, version 1, frozen 2026-11-30). Prompts, tool descriptions
+  at (`SELECTION.md` in the dataset, version 2, frozen 2026-11-30). Prompts, tool descriptions
   and framework rules are tuned only on tuning projects. A project moves to tuning for good once
   anyone reads its code to write a rule or changes a tool because of its results. (Amended
   2026-11-30; the first draft held out 30% of advisories and 3 projects.)
