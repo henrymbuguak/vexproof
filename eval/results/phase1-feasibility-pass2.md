@@ -111,3 +111,9 @@ justdjango, healthchecks and babybuddy, whose rules were written against their c
 sweeps, so they are tuning groups under ADR 0019 (10.1%). Only 5, from djangogirls and
 fastapi-realworld, come from projects nobody tuned on (45.1%). The 8.7% above covers every
 project and is not a held-out figure. The target is in `docs/design.md`, Phase 1a.
+
+**Added 30 November:** djangogirls and netbox moved to tuning, because rules were written because
+they were blocked (both dropped). Tuning is now 30 groups (9.5%), and held-out hand-picked
+projects give 3 (63.2%). All bounds here are approximate 95% upper bounds assuming independent
+groups. The pins and roles are in
+[py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench).

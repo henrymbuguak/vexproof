@@ -47,7 +47,7 @@ uv run vexproof serve      # open http://127.0.0.1:8000 and choose Demo result
 
 ---
 
-## Status on `develop` (21 November 2026)
+## Status on `develop` (30 November 2026)
 
 The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0022. Muse Spark stays the
 default model until the benchmark compares it with Claude, and no clear ever depends on a model
@@ -57,17 +57,21 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | --- | --- |
 | 0: Claude as a second model | **Released as [`v0.2.0`](CHANGELOG.md)** (19 November). Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5 matched every hand-checked pick (13 of 13 on the shop, 9 of 9 on justdjango for Haiku), and no clear was contradicted at run time |
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
-| 1: Public benchmark | Starts 28 November |
+| 1: Public benchmark | **In progress.** 17 projects pinned in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), with a frozen rule for choosing up to 30 more held-out projects and a sealed held-out protocol |
 | 2: Agent loop with cached tool calls | Planned |
 | 3: MCP server and Claude Code integration | Planned |
 | 4: Prompt-injection test suite | Planned |
 | 5: Release | Planned |
 
 **What the false-clear figure means today.** Clears are not independent, so they are counted in
-groups that share a deciding module. With no clear contradicted, the 95% upper bound on the
-false-clear rate is 10.1% on the 28 groups from the four projects whose rules were written against
-their code, and 45.1% on the 5 groups from projects nobody tuned on. The benchmark's headline is
-the held-out figure, published unchanged; below 2% needs about 150 held-out groups. Details:
+groups that share a deciding module. With no clear contradicted, the approximate 95% upper bound
+on the false-clear rate, assuming independent groups, is 9.5% on the 30 groups from the six
+projects whose rules were written against their code or because of their results, and 63.2% on
+the 3 groups from hand-picked projects nobody tuned on. The benchmark's headline will be the
+held-out figure from projects chosen by a fixed rule, published unchanged at `v1.0.0`; below 2%
+needs about 150 held-out groups. The pinned projects, the selection rule and the held-out
+protocol are in the benchmark dataset,
+[py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench). Details:
 [eval/results/phase1-feasibility-pass2.md](eval/results/phase1-feasibility-pass2.md) and the
 "False-clear target" section of the design.
 
