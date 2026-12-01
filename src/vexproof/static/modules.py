@@ -9,7 +9,8 @@ Over-approximation, on purpose. A module is reached when:
 - a reached module imports it anywhere, including inside functions and `try` blocks;
 - a dotted string in reached code names it (settings, `import_string`, URL configs);
 - a framework rule says the framework loads it by a computed name (`frameworks.py`);
-- it is the parent package of a reached module.
+- it is the parent package of a reached module;
+- a command the project is started with runs it (a Procfile's `gunicorn`, `deploy.py`).
 
 A clear is refused when something could load modules the closure cannot see: a computed import
 that no framework rule covers, a package whose source could not be read, or project code that
@@ -33,6 +34,7 @@ from pathlib import Path, PurePosixPath
 
 from vexproof.domain import Package
 from vexproof.sources.tree import SourceTree, module_name
+from vexproof.static.deploy import deploy_seeds
 from vexproof.static.frameworks import (
     COVERED_DYNAMIC_IMPORTS,
     RULES,
@@ -243,6 +245,7 @@ def module_reachability(
     }
     _close(reach, scans)
     _close(reach, scans, config_seeds(project_root))  # strict: configuration files only widen it
+    _close(reach, scans, deploy_seeds(project_root, trees))  # the server it is started with
     _discovered(reach, scans, discovering)
 
     paths = {m: s.path for m, s in reach.modules.items()}

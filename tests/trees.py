@@ -15,6 +15,7 @@ def make_tree(
     *,
     plugin_groups: frozenset[str] = frozenset(),
     compiled: tuple[str, ...] = (),
+    scripts: dict[str, str] | None = None,
 ) -> SourceTree:
     base = root / f"{package.name}-{package.version}"
     modules: dict[str, str] = {}
@@ -34,5 +35,7 @@ def make_tree(
         kind="wheel",
         modules=modules,
         top_level=frozenset(m.split(".")[0] for m in modules),
-        entry_point_groups=plugin_groups,
+        entry_point_groups=plugin_groups
+        | (frozenset({"console_scripts"}) if scripts else frozenset()),
+        scripts=scripts or {},
     )

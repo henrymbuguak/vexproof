@@ -13,7 +13,7 @@ from vexproof.sources.archive import Extracted
 # v2: modules whose file name is not an identifier (Django's `0001_initial.py`) are included.
 # v3: sdists that keep code under `lib/` (SQLAlchemy, PyYAML) get the right module names.
 # A new name makes trees cached by older versions rebuild once.
-MANIFEST = "vexproof-tree-v4.json"  # v4: never from a wheel built only for Python 2
+MANIFEST = "vexproof-tree-v5.json"  # v5: console scripts; v4: never from a Python 2 wheel
 # Entry-point groups that only create executables; any other group can load code as a plugin.
 SCRIPT_GROUPS = frozenset({"console_scripts", "gui_scripts"})
 _SKIP_TOP = frozenset({"tests", "test", "testing", "docs", "doc", "examples", "benchmarks"})
@@ -34,6 +34,8 @@ class SourceTree:
     )  # module -> relative .py path, "" if compiled
     top_level: frozenset[str] = frozenset()
     entry_point_groups: frozenset[str] = frozenset()
+    # console script name -> the module it runs ("gunicorn" -> "gunicorn.app.wsgiapp")
+    scripts: dict[str, str] = field(default_factory=dict)
 
     @property
     def plugin_groups(self) -> frozenset[str]:
@@ -57,6 +59,7 @@ class SourceTree:
             "modules": self.modules,
             "top_level": sorted(self.top_level),
             "entry_point_groups": sorted(self.entry_point_groups),
+            "scripts": self.scripts,
         }
         (self.root / MANIFEST).write_text(json.dumps(payload, indent=1), encoding="utf-8")
 
@@ -71,6 +74,7 @@ class SourceTree:
             modules=dict(data["modules"]),
             top_level=frozenset(data["top_level"]),
             entry_point_groups=frozenset(data["entry_point_groups"]),
+            scripts=dict(data.get("scripts", {})),
         )
 
 
@@ -109,6 +113,24 @@ def _entry_point_groups(text: str | None) -> frozenset[str]:
     except configparser.Error:
         return frozenset({"<unparseable>"})
     return frozenset(parser.sections())
+
+
+def _scripts(text: str | None) -> dict[str, str]:
+    """Console scripts from entry_points.txt: `gunicorn = gunicorn.app.wsgiapp:run`."""
+    if not text:
+        return {}
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read_string(text)
+    except configparser.Error:
+        return {}
+    found: dict[str, str] = {}
+    for group in SCRIPT_GROUPS & set(parser.sections()):
+        for name, target in parser.items(group):
+            module = target.split(":", 1)[0].split("[", 1)[0].strip()
+            if module:
+                found[name.strip()] = module
+    return found
 
 
 def _sdist_relative(rel: str) -> str | None:
@@ -191,4 +213,5 @@ def build_tree(dist: str, version: str, kind: str, extracted: Extracted) -> Sour
         modules=modules,
         top_level=top_level | frozenset(m.split(".")[0] for m in modules),
         entry_point_groups=_entry_point_groups(_metadata(extracted, "entry_points.txt")),
+        scripts=_scripts(_metadata(extracted, "entry_points.txt")),
     )
