@@ -69,7 +69,7 @@ def load_observation(data: Mapping[str, Any]) -> Observation:
     try:
         return Observation.model_validate(data)
     except ValidationError as exc:
-        raise IngestError(f"not an observation file from eval/dynamic/observe.py: {exc}") from exc
+        raise IngestError(f"not an observation file from the benchmark harness: {exc}") from exc
 
 
 @dataclass(frozen=True)

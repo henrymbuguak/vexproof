@@ -38,3 +38,12 @@ the one error the tool must not make. The claims need an independent oracle.
   counted as misses, since the fix-commit evidence already refuses clears when C code changed.
 - The demo project targets Python 3.6, which current tools no longer install; the oracle runs
   it on 3.8 with the same package versions.
+
+## Update, 1 December 2026
+
+The oracle moved, unchanged in what it records, to the benchmark dataset
+([py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), `harness/`),
+so the people who write held-out workloads never need vexproof (ADR 0019). It now runs every
+project in Docker with the network off, adds an import sweep and coverage figures, and installs
+dependencies as PyPI held them on the commit's date. `eval/dynamic/` is removed; the
+observations in `eval/observed/` stay as the demo's recorded evidence.

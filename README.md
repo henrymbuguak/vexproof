@@ -487,9 +487,10 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
 
 The scanner never runs target code, so the check is a separate tool
 ([ADR 0011](docs/adr/0011-evaluate-by-running-the-project.md)).
-`eval/dynamic/observe.py` runs a project with its exact pinned packages in a throwaway
-environment, drives it with a workload script, and records every loaded module and every
-function call. `vexproof eval` compares a scan with that record:
+The tracing harness in the benchmark dataset, [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench) (`harness/`),
+runs a project with its exact pinned packages in Docker, drives it with a workload script, and
+records every loaded module and every function call. `vexproof eval` compares a scan with that
+record:
 
 | Check | Fails the evaluation |
 | --- | --- |
@@ -499,14 +500,16 @@ function call. `vexproof eval` compares a scan with that record:
 | An open alert's picked function ran | No: it marks a lead that path search missed |
 | Function picks against hand-checked answers, and model cost | No: reported |
 
-To rebuild the observations from scratch, run `eval/dynamic/observe_shop.sh` and
-`eval/dynamic/observe_justdjango.sh`.
+The recorded observations in `eval/observed/` are the ones the demo shows. The harness
+reproduces them: `uv run harness/trace.py workload shop` in the dataset repository.
 
 On `develop`, an import sweep adds a second, workload-independent check
-(`eval/dynamic/sweep_in_docker.sh`): it installs a project's exact pins in a container, then,
-with the network off, imports every production module and records what loaded. A module that
-loads there but is missing from the scan's closure fails the evaluation. Every framework rule
-added in Phase 1a was checked this way on the shop, justdjango, healthchecks and babybuddy.
+(`uv run harness/trace.py sweep NAME`): it installs a project's exact pins in a container,
+then, with the network off, imports every production module and records what loaded. A module
+that loads there but is missing from the scan's closure fails the evaluation. Every framework
+rule added in Phase 1a was checked this way on the shop, justdjango, healthchecks and babybuddy.
+The harness and the workloads moved to the dataset on 1 December 2026, so the people who
+write held-out workloads never need vexproof.
 
 The hand-checked answers live in [eval/gold/symbols.yaml](eval/gold/symbols.yaml): 22 cases,
 each with the reason for its answer. The set is small, so read 22 of 22 as "small,
@@ -613,8 +616,8 @@ tools and workloads, the hand-checked answers, the recorded scans and these docs
 history dates every step, starting on October 27.
 
 **Test subjects, not part of the submission.** The evaluation scans and runs two existing
-projects. Neither is copied into this repository; the scripts in `eval/dynamic/` clone each one
-at a pinned commit into a throwaway directory.
+projects. Neither is copied into this repository; the evaluation scripts (now in the benchmark
+dataset) clone each one at a pinned commit into a throwaway directory.
 
 - **The Django shop**,
   [henrymbuguak/Shopping-Cart-Using-Django-2.0-and-Python-3.6](https://github.com/henrymbuguak/Shopping-Cart-Using-Django-2.0-and-Python-3.6),
