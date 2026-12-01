@@ -1,0 +1,149 @@
+"""Deploy commands are entry points: the server or worker a project is started with runs too.
+
+A project's own code never imports the server that runs it (`gunicorn app.wsgi` in a Procfile),
+yet that server's code handles every production request, so a server bug cleared as "never
+loaded" is a wrong clear (found by the benchmark on babybuddy, ADR 0023). This module reads the
+files that say how a project is started (Procfile, Dockerfile CMD and ENTRYPOINT, compose
+`command:` and `entrypoint:`, systemd `ExecStart=`, supervisor `command=`, and shell start
+scripts) and turns every command it finds into closure seeds: a console script of an installed
+package seeds the module it runs, `python -m module` seeds that module, and a bare command named
+like a package with no script metadata seeds the whole package.
+
+It only widens the closure, so a word that merely looks like a command can cost a clear but
+never cause a wrong one.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from packaging.utils import canonicalize_name
+
+from vexproof.domain import Package
+from vexproof.sources.tree import SourceTree
+from vexproof.static.project import MAX_FILE_BYTES, SKIP_DIRS, inside_file, is_test_path
+
+_COMPOSE = re.compile(r"^(docker-)?compose[\w.-]*\.ya?ml$", re.I)
+_LINE_KEYS = {
+    "dockerfile": re.compile(r"^\s*(?:CMD|ENTRYPOINT)\s+(.+)$", re.I),
+    "compose": re.compile(r"^\s*(?:command|entrypoint)\s*:\s*(.+)$"),
+    "service": re.compile(r"^\s*ExecStart(?:Pre|Post)?\s*=\s*(.+)$"),
+    "supervisor": re.compile(r"^\s*command\s*=\s*(.+)$"),
+}
+
+
+@dataclass(frozen=True)
+class DeployCommand:
+    file: str  # repository-relative path
+    words: tuple[str, ...]
+
+
+def deploy_files(root: Path) -> list[tuple[PurePosixPath, str]]:
+    """(path, kind) for every file that can say how the project is started."""
+    found: list[tuple[PurePosixPath, str]] = []
+    for current, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for name in sorted(files):
+            kind = _kind(name)
+            if kind is None:
+                continue
+            rel = PurePosixPath(Path(current, name).relative_to(root).as_posix())
+            path = root.joinpath(*rel.parts)
+            if is_test_path(rel) or not inside_file(path, root):
+                continue
+            if path.stat().st_size <= MAX_FILE_BYTES:
+                found.append((rel, kind))
+    return found
+
+
+def _kind(name: str) -> str | None:
+    lower = name.lower()
+    kinds = (
+        ("procfile", lower == "procfile" or lower.startswith("procfile.")),
+        (
+            "dockerfile",
+            lower == "dockerfile"
+            or lower.startswith("dockerfile.")
+            or lower.endswith(".dockerfile"),
+        ),
+        ("compose", bool(_COMPOSE.match(name))),
+        ("service", lower.endswith(".service")),
+        ("supervisor", lower.startswith("supervisor") and lower.endswith((".conf", ".ini"))),
+        ("shell", lower.endswith(".sh")),
+    )
+    return next((kind for kind, hit in kinds if hit), None)
+
+
+def deploy_commands(root: Path) -> list[DeployCommand]:
+    commands: list[DeployCommand] = []
+    for rel, kind in deploy_files(root):
+        text = root.joinpath(*rel.parts).read_text(encoding="utf-8", errors="replace")
+        for line in text.replace("\\\n", " ").splitlines():
+            command = _command(line, kind)
+            if command:
+                commands.append(DeployCommand(str(rel), tuple(_words(command))))
+    return commands
+
+
+def _command(line: str, kind: str) -> str | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    if kind == "procfile":
+        return stripped.split(":", 1)[1] if ":" in stripped else None
+    if kind == "shell":
+        return stripped
+    match = _LINE_KEYS[kind].match(line)
+    return match.group(1) if match else None
+
+
+def _words(command: str) -> list[str]:
+    text = command.strip()
+    if text.startswith("["):  # exec form: ["gunicorn", "app.wsgi"] or a YAML list
+        return re.findall(r"[\"']([^\"']+)[\"']", text)
+    try:
+        return shlex.split(text, comments=True)
+    except ValueError:
+        return text.split()
+
+
+Seed = tuple[str, str]  # module, why
+
+
+def deploy_seeds(root: Path, trees: Mapping[Package, SourceTree]) -> list[Seed]:
+    """Modules the project's start commands run, with the file that says so."""
+    scripts: dict[str, str] = {}
+    whole: dict[str, list[str]] = {}
+    for tree in trees.values():
+        for name, module in tree.scripts.items():
+            scripts.setdefault(name, module)
+        if not tree.scripts:
+            whole[str(canonicalize_name(tree.dist))] = sorted(tree.top_level)
+    seeds: list[Seed] = []
+    for command in deploy_commands(root):
+        words = command.words
+        for i, word in enumerate(words):
+            base = word.rsplit("/", 1)[-1]
+            reason = f"started by `{' '.join(words[:4])}` in {command.file}"
+            if base in scripts:
+                seeds.append((scripts[base], reason))
+            elif str(canonicalize_name(base)) in whole and _identifier(base):
+                seeds += [(top, reason) for top in whole[str(canonicalize_name(base))]]
+            if base.startswith("python") and i + 2 < len(words) and words[i + 1] == "-m":
+                seeds.append((words[i + 2], reason))
+    return sorted(set(seeds))
+
+
+def deploy_packages(root: Path, trees: Mapping[Package, SourceTree]) -> set[Package]:
+    """Installed packages whose modules a start command runs."""
+    seeded = {module.split(".")[0] for module, _ in deploy_seeds(root, trees)}
+    return {p for p, tree in trees.items() if tree.top_level & seeded}
+
+
+def _identifier(word: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z][\w.-]*", word))

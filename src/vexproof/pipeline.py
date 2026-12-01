@@ -39,6 +39,7 @@ from vexproof.sources.git import GitFixFetcher
 from vexproof.sources.store import SourceStore
 from vexproof.static.closure import reachability
 from vexproof.static.codeindex import CodeIndex
+from vexproof.static.deploy import deploy_packages
 from vexproof.static.levels import NOT_IN_EXECUTE_PATH, level0
 from vexproof.static.modules import ModuleReach, module_reachability
 from vexproof.static.project import scan_project
@@ -171,7 +172,7 @@ def analyze(
 ) -> tuple[Finding, ...]:
     """Attach evidence to every finding: Level 0 clears, otherwise a fix-commit shortlist."""
     trees, failures = analyzers.store.get_many(packages, workers=analyzers.workers)
-    reach = reachability(scan_project(repo), trees, failures)
+    reach = reachability(scan_project(repo), trees, failures, deploy_packages(repo, trees))
     decisions = {f.package: level0(f.package, reach, trees, failures) for f in findings}
     pending = [f for f in findings if not decisions[f.package].cleared]
     if isinstance(analyzers.fetcher, GitFixFetcher):

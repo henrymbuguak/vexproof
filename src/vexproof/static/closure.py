@@ -102,8 +102,12 @@ def _expand(
 
 
 def reachability(
-    project: ProjectScan, trees: Mapping[Package, SourceTree], failures: Mapping[Package, str]
+    project: ProjectScan,
+    trees: Mapping[Package, SourceTree],
+    failures: Mapping[Package, str],
+    started: Iterable[Package] = (),
 ) -> Reachability:
+    """`started`: packages the project's start commands run (`deploy.deploy_packages`)."""
     index = ModuleIndex(trees)
     result = Reachability()
 
@@ -119,7 +123,7 @@ def reachability(
             hits |= index.resolve(ref) if ref.split(".")[0] in _tops(trees) else set()
         return hits
 
-    production_roots = roots(project.production)
+    production_roots = roots(project.production) | set(started)
     result.production = _expand(production_roots, index, trees, result.unresolved_imports)
     every = _expand(production_roots | roots(project.tests), index, trees, set())
     result.test_only = every - result.production
