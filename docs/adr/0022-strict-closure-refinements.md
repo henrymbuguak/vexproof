@@ -69,7 +69,8 @@ A feature that is unsound where it applies and idle once made sound is not kept.
 
 ## Evidence
 
-Import sweeps (`eval/dynamic/sweep_in_docker.sh`: pins installed in a container, every
+Import sweeps (`eval/dynamic/sweep_in_docker.sh` at the time, now `harness/trace.py sweep` in
+the benchmark dataset: pins installed in a container, every
 production module imported with the network off) and recorded runs, against the refined closure:
 
 | Project | Evidence | Loaded modules missing from the closure | Strict clears |
