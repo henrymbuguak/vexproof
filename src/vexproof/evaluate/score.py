@@ -31,6 +31,10 @@ class Observation(BaseModel):
     steps: tuple[dict[str, Any], ...] = ()
     loaded_modules: frozenset[str]
     executed_functions: frozenset[str]
+    # Added by the dataset's harness: which distribution installed each loaded module, and how
+    # much of the project's production code the run reached.
+    module_distributions: dict[str, tuple[str, ...]] = {}
+    coverage: dict[str, Any] = {}
 
 
 class Closure(BaseModel):
@@ -65,7 +69,7 @@ def load_observation(data: Mapping[str, Any]) -> Observation:
     try:
         return Observation.model_validate(data)
     except ValidationError as exc:
-        raise IngestError(f"not an observation file from eval/dynamic/observe.py: {exc}") from exc
+        raise IngestError(f"not an observation file from the benchmark harness: {exc}") from exc
 
 
 @dataclass(frozen=True)

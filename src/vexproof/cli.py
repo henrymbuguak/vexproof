@@ -18,6 +18,7 @@ from vexproof.config import Settings
 from vexproof.domain import Finding, Level, ServiceProfile
 from vexproof.domain.profile import load_service_profile
 from vexproof.errors import VexproofError
+from vexproof.evaluate import bench
 from vexproof.evaluate.markdown import render_markdown, summary_rows
 from vexproof.evaluate.score import evaluate, load_observation, load_record
 from vexproof.llm.budget import UsageReport
@@ -584,7 +585,7 @@ def _render_gold(report: GoldReport) -> None:
 def eval_command(
     findings_json: Annotated[Path, typer.Argument(help="JSON written by `vexproof scan --json`")],
     observed: Annotated[
-        Path, typer.Option(help="Observation from eval/dynamic/observe.py (the oracle)")
+        Path, typer.Option(help="Observation from the benchmark harness (the oracle)")
     ],
     gold: Annotated[
         Path | None, typer.Option(help="Gold labels for function picks (optional)")
@@ -624,6 +625,122 @@ def eval_command(
     else:
         console.print("verdict: [red]UNSOUND[/red]")
         raise typer.Exit(code=1)
+
+
+@app.command("bench")
+def bench_command(
+    dataset: Annotated[Path, typer.Argument(help="A py-reachability-bench checkout")],
+    role: Annotated[str, typer.Option(help="tuning or held-out")] = "tuning",
+    observations: Annotated[
+        Path | None,
+        typer.Option(
+            help="Folder of <project>/{sweep,workload}.json (default: DATASET/observations)"
+        ),
+    ] = None,
+    only: Annotated[
+        list[str] | None, typer.Option("--project", help="Score only this project (repeatable)")
+    ] = None,
+    scans: Annotated[Path, typer.Option(help="Where scan JSONs are kept and reused")] = Path(
+        ".vexproof-cache/bench"
+    ),
+    rescan: Annotated[bool, typer.Option(help="Scan again even if a saved scan exists")] = False,
+    model: Annotated[
+        bool,
+        typer.Option("--model/--no-model", help="Ask the model to pick functions (costs money)"),
+    ] = False,
+    release: Annotated[
+        bool, typer.Option(help="Allow a held-out run: the release evaluation only (HELD-OUT.md)")
+    ] = False,
+    markdown: Annotated[Path | None, typer.Option(help="Write the report here")] = None,
+    json_out: Annotated[Path | None, typer.Option("--json", help="Write the results here")] = None,
+) -> None:
+    """Scan the dataset's projects and score every clear against the harness's observations."""
+    if role not in {"tuning", "held-out"}:
+        raise typer.BadParameter("role is tuning or held-out")
+    if role == "held-out" and not release:
+        console.print(
+            "[red]error:[/red] held-out projects are scored once, for a release, and the result"
+            " is published unchanged (the dataset's HELD-OUT.md); pass --release for that run"
+        )
+        raise typer.Exit(code=2)
+    settings = Settings()
+    try:
+        projects = bench.load_projects(dataset, role)
+        if only:
+            projects = tuple(p for p in projects if p.name in only)
+        folder = observations or dataset / "observations"
+        results = []
+        for project in projects:
+            runs = bench.load_runs(folder / project.name)
+            record = load_record(_bench_scan(settings, project, scans, model=model, rescan=rescan))
+            results.append(bench.score_project(project, record, runs))
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    except VexproofError as exc:
+        console.print(f"[red]error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=2) from exc
+    result = bench.score(role, results)
+    _render_bench(result)
+    if markdown:
+        markdown.write_text(bench.render_markdown(result), encoding="utf-8")
+        console.print(f"wrote {escape(str(markdown))}")
+    if json_out:
+        json_out.write_text(json.dumps(bench.to_json(result), indent=2) + "\n", encoding="utf-8")
+        console.print(f"wrote {escape(str(json_out))}")
+    if not result.sound:
+        raise typer.Exit(code=1)
+
+
+def _bench_scan(
+    settings: Settings, project: bench.BenchProject, folder: Path, *, model: bool, rescan: bool
+) -> dict[str, object]:
+    """The project's scan at its pinned commit, from `folder` if saved there before."""
+    path = folder / f"{project.name}-{project.commit[:12]}-{'model' if model else 'no-model'}.json"
+    if path.is_file() and not rescan:
+        data: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+        return data
+    console.print(f"scanning {escape(project.name)} at {project.commit[:12]}")
+    outcome = run_scan(
+        settings, ScanRequest(target=project.repo, commit=project.commit, model=model)
+    )
+    document = payload(outcome.result, outcome.usage)
+    folder.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    return document
+
+
+def _render_bench(result: bench.BenchResult) -> None:
+    table = Table(title=f"vexproof bench: {result.role} projects")
+    for column in ("Project", "Alerts", "Open", "Clears", "Contradicted", "Missing from closure"):
+        table.add_column(column)
+    for p in result.projects:
+        ev = p.evaluation
+        table.add_row(
+            escape(p.project.name),
+            str(ev.alerts),
+            str(ev.open),
+            str(len(p.clears)),
+            str(sum(c.contradicted for c in p.clears)),
+            str(len(ev.closure.missed)) if ev.closure else "-",
+        )
+    console.print(table)
+    for clear in result.contradicted:
+        console.print(
+            f"[red]contradicted[/red] {escape(clear.project)} {escape(clear.finding.advisory.id)}"
+            f" ({clear.kind}-level): {escape(', '.join(clear.loaded[:3]))}"
+        )
+    bound = result.group_bound
+    console.print(
+        f"{len(result.clears)} clears in {len(result.groups)} independent groups; "
+        + (
+            f"approximate 95% upper bound per group {100 * bound:.1f}%, per clear "
+            f"{100 * (result.clear_bound or 0):.1f}% ({result.role} projects)"
+            if bound is not None
+            else f"{len(result.contradicted)} contradicted: no bound"
+        )
+    )
+    verdict = "[green]sound[/green]" if result.sound else "[red]UNSOUND[/red]"
+    console.print(f"verdict: {verdict}")
 
 
 @app.command("serve")
