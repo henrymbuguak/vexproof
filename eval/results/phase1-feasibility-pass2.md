@@ -117,3 +117,9 @@ they were blocked (both dropped). Tuning is now 30 groups (9.5%), and held-out h
 projects give 3 (63.2%). All bounds here are approximate 95% upper bounds assuming independent
 groups. The pins and roles are in
 [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench).
+
+**Added 1 December:** the 30 tuning groups held one wrong clear, GHSA-w3h3-4rj7-4ph4 (gunicorn)
+on babybuddy, which gunicorn serves. `vexproof bench` found it once the dataset's harness ran
+each project's documented server. With deploy commands read as entry points (ADR 0023), the
+tuning set gives 37 clears in 24 groups (11.7%), none contradicted:
+`eval/results/phase1-baseline-tuning.md`.
