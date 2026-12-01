@@ -551,7 +551,7 @@ src/vexproof/
   cli.py            existing commands, plus investigate, approve, trace, bench
 integrations/claude-code/
   .mcp.json, skills/triage-dependency-alerts/SKILL.md, hooks/check_install.py
-eval/               gold/, dynamic/workloads/, results/ (existing, extended)
+eval/               gold/, observed/, results/ (the harness and workloads live in the dataset)
 docs/adr/           0013 onwards for each decision in this doc
 ```
 
@@ -645,7 +645,7 @@ is contradicted; the repeated pass reports the groups available.
 Begin with a two-day feasibility check before any labelling: confirm each candidate project installs and runs its tests from a lockfile or container, then run the current pipeline and count deterministic clears. (From 30 November, projects chosen by the selection rule are not scanned before `v1.0.0`; only installing is checked, as part of the rule.) If ten projects will not install, go ahead with six. Count independent groups, not clears. If they yield fewer than 150 groups, restate the false-clear target for the number available (60 groups gives a 5% bound) before the benchmark is built, not after (restated on 21 November: Phase 1a, "False-clear target"), and prefer adding projects with different package versions over adding alerts.
 
 - [x] Choose and pin 10 or more third-party projects: 17 hand-picked projects pinned (6 tuning, 11 held-out) in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), with a frozen rule (`SELECTION.md` version 2) that adds up to 30 held-out projects, and a held-out protocol (`HELD-OUT.md`): held-out workloads and labels are written in a separate curation role that never sees vexproof, sealed in a private repository with a published hash, and released with the `v1.0.0` results
-- [ ] Build the tracing harness and workload scripts per project
+- [x] Build the tracing harness and workload scripts per project: `harness/` in the dataset (Docker, network off, PyPI as of each commit's date, deterministic runs), with an import sweep and a production-shaped workload for each of the 6 tuning projects; held-out workloads are written by Curation, sealed
 - [ ] Label 100 or more advisories and confirm each by a second method
 - [ ] Implement `vexproof bench` with the metrics and both confidence bounds, per clear and per module group, with the grouping rule in code
 - [ ] Publish baseline results for the current pipeline on the tuning set; the held-out baseline is part of the `v1.0.0` evaluation, since publishing held-out results spends the set

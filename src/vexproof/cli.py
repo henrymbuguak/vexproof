@@ -584,7 +584,7 @@ def _render_gold(report: GoldReport) -> None:
 def eval_command(
     findings_json: Annotated[Path, typer.Argument(help="JSON written by `vexproof scan --json`")],
     observed: Annotated[
-        Path, typer.Option(help="Observation from eval/dynamic/observe.py (the oracle)")
+        Path, typer.Option(help="Observation from the benchmark harness (the oracle)")
     ],
     gold: Annotated[
         Path | None, typer.Option(help="Gold labels for function picks (optional)")
