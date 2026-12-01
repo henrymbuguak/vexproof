@@ -1,0 +1,194 @@
+"""The benchmark's scoring: clear checks, ADR 0019 groups and the bounds."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from tests.report_fixtures import DJANGO, PILLOW, finding
+from tests.unit.test_evaluate import _cleared
+from vexproof.domain import Candidate, Level, Package, Verdict
+from vexproof.errors import IngestError
+from vexproof.evaluate import bench
+from vexproof.evaluate.score import Observation, ScanRecord
+
+PILLOW_5 = Package(name="Pillow", version="5.0.0")
+
+
+def _observation(
+    loaded: tuple[str, ...] = (),
+    owners: dict[str, tuple[str, ...]] | None = None,
+    workload: str = "import_sweep.py",
+) -> Observation:
+    return Observation(
+        workload=workload,
+        python="3.8.17",
+        loaded_modules=frozenset(loaded),
+        executed_functions=frozenset(),
+        module_distributions=owners or {},
+        coverage={
+            "production_modules": 10,
+            "production_modules_loaded": 9,
+            "production_lines": 100,
+            "production_lines_executed": 40,
+        },
+    )
+
+
+def _module_clear(
+    advisory: str, *modules: str, package: Package = PILLOW, project: str = "p"
+) -> bench.Clear:
+    f = _cleared(advisory, modules[0]).model_copy(update={"package": package})
+    assert f.evidence is not None
+    evidence = f.evidence.model_copy(
+        update={
+            "candidates": tuple(
+                Candidate(qualname=f"{m}.fn", module=m, file="x.py", changed_lines=1)
+                for m in modules
+            )
+        }
+    )
+    return bench.check_clear(project, f.model_copy(update={"evidence": evidence}), _observation())
+
+
+def _package_clear(advisory: str, package: Package = PILLOW, project: str = "p") -> bench.Clear:
+    f = finding(
+        advisory, package=package, verdict=Verdict.NOT_AFFECTED, level=Level.L0_NOT_IMPORTED
+    )
+    return bench.check_clear(project, f, _observation())
+
+
+def test_clears_sharing_a_module_in_one_version_are_one_group() -> None:
+    groups = bench.group_clears(
+        [
+            _module_clear("A", "PIL.GifImagePlugin", project="shop"),
+            _module_clear("B", "PIL.GifImagePlugin", "PIL.Image", project="justdjango"),
+            _module_clear("C", "PIL.Image"),  # joins through B: transitive
+            _module_clear("D", "PIL.TiffImagePlugin"),
+        ]
+    )
+    assert sorted(len(g) for g in groups) == [1, 3]
+
+
+def test_the_same_module_in_another_version_is_another_group() -> None:
+    groups = bench.group_clears(
+        [
+            _module_clear("A", "PIL.GifImagePlugin"),
+            _module_clear("B", "PIL.GifImagePlugin", package=PILLOW_5),
+        ]
+    )
+    assert len(groups) == 2
+
+
+def test_a_package_level_clear_joins_every_clear_of_its_version() -> None:
+    groups = bench.group_clears(
+        [
+            _package_clear("A"),
+            _package_clear("B", project="other"),
+            _module_clear("C", "PIL.Image"),
+            _module_clear("D", "PIL.TiffImagePlugin"),
+            _module_clear("E", "PIL.Image", package=PILLOW_5),
+            _package_clear("F", package=DJANGO),
+        ]
+    )
+    assert sorted(len(g) for g in groups) == [1, 1, 4]
+
+
+def test_bound() -> None:
+    assert bench.upper_bound(0) == 1.0
+    assert bench.upper_bound(28) == pytest.approx(0.1015, abs=1e-4)
+    assert bench.upper_bound(150) == pytest.approx(0.0198, abs=1e-4)
+
+
+def test_check_clear() -> None:
+    f = _cleared("A", "PIL.GifImagePlugin")
+    hit = bench.check_clear("p", f, _observation(("PIL", "PIL.GifImagePlugin")))
+    assert hit.contradicted
+    assert hit.loaded == ("PIL.GifImagePlugin",)
+    assert not bench.check_clear("p", f, _observation(("PIL",))).contradicted
+
+    l0 = finding("B", verdict=Verdict.NOT_AFFECTED, level=Level.L0_NOT_IMPORTED)
+    seen = bench.check_clear("p", l0, _observation(owners={"pillow": ("PIL", "PIL.Image")}))
+    assert seen.kind == "package"
+    assert seen.loaded == ("PIL", "PIL.Image")
+    assert not bench.check_clear("p", l0, _observation(owners={"django": ("django",)})).loaded
+
+    model_found_nothing = finding("C", verdict=Verdict.NOT_AFFECTED, model="m")
+    with pytest.raises(IngestError, match="no deciding modules"):
+        bench.check_clear("p", model_found_nothing, _observation())
+
+
+def test_merge_unions_the_runs() -> None:
+    merged = bench.merge(
+        [
+            _observation(("a",), {"x": ("a",)}),
+            _observation(("b",), {"x": ("b",), "y": ("c",)}, workload="shop.py"),
+        ]
+    )
+    assert merged.loaded_modules == {"a", "b"}
+    assert merged.module_distributions == {"x": ("a", "b"), "y": ("c",)}
+    assert merged.workload == "import_sweep.py + shop.py"
+
+
+def _dataset(tmp_path: Path) -> Path:
+    (tmp_path / "projects.yaml").write_text(
+        "schema: 1\nprojects:\n"
+        "  - {name: shop, repo: 'https://github.com/o/shop', commit: "
+        + "a"
+        * 40
+        + ", role: tuning, selection: hand}\n"
+        "  - {name: secret, repo: 'https://github.com/o/s', commit: "
+        + "b" * 40
+        + ", role: held-out, selection: rule-v3}\n"
+    )
+    return tmp_path
+
+
+def test_load_projects_and_runs(tmp_path: Path) -> None:
+    dataset = _dataset(tmp_path)
+    assert [p.name for p in bench.load_projects(dataset, "tuning")] == ["shop"]
+    assert [p.selection for p in bench.load_projects(dataset, "held-out")] == ["rule-v3"]
+    with pytest.raises(IngestError, match="not a py-reachability-bench dataset"):
+        bench.load_projects(tmp_path / "nowhere", "tuning")
+    with pytest.raises(IngestError, match="no observation"):
+        bench.load_runs(tmp_path / "observations" / "shop")
+
+
+def test_score_and_report() -> None:
+    project = bench.BenchProject("shop", "https://github.com/o/shop", "a" * 40, "tuning", "hand")
+    findings = (
+        _cleared("GHSA-ok", "PIL.ImageMath"),
+        _cleared("GHSA-also", "PIL.ImageMath"),
+        finding(
+            "GHSA-l0", package=DJANGO, verdict=Verdict.NOT_AFFECTED, level=Level.L0_NOT_IMPORTED
+        ),
+        finding("GHSA-open"),
+    )
+    runs = (_observation(("PIL",)), _observation(("PIL",), workload="shop.py"))
+    result = bench.score(
+        "tuning", [bench.score_project(project, ScanRecord(findings=findings), runs)]
+    )
+    assert len(result.clears) == 3
+    assert len(result.groups) == 2
+    assert result.sound
+    assert result.group_bound == pytest.approx(bench.upper_bound(2))
+    text = bench.render_markdown(result)
+    assert "| Upper bound per group (headline) | 77.6% |" in text
+    assert "| shop | hand | 4 | 1 | 3 | 2 | 0 | - | 0/0 | 9/10 | 9/10 | 40/100 |" in text
+    assert "the whole package" in text
+    data = bench.to_json(result)
+    assert data["groups"] == 2
+    assert data["projects"][0]["contradicted"] == []
+
+    broken = bench.score(
+        "tuning",
+        [
+            bench.score_project(
+                project, ScanRecord(findings=findings[:1]), (_observation(("PIL.ImageMath",)),)
+            )
+        ],
+    )
+    assert not broken.sound
+    assert broken.group_bound is None
+    assert "## Contradicted clears" in bench.render_markdown(broken)

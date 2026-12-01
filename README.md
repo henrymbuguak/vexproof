@@ -540,6 +540,21 @@ migration files such as `0001_initial.py` by name, and the scan had missed them.
 Flask project exposed a wrong clear for a package whose import name differs from its
 distribution name, and vexproof now refuses to clear in that case.
 
+### The benchmark
+
+`vexproof bench` scores every clear on the pinned projects of
+[py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench) against that
+dataset's observations (an import sweep and a workload per project, run in Docker):
+
+```bash
+uv run vexproof bench ../py-reachability-bench --no-model --markdown bench.md
+```
+
+It scans each project at its pinned commit (or reuses a saved scan), and reports both
+approximate 95% upper bounds on the false-clear rate: per clear, and per group of clears that
+share a deciding module within one package version (ADR 0019), the headline. Held-out projects
+are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`).
+
 ## Limitations
 
 - **Python only**, for packages from PyPI. vexproof scans local directories and public GitHub

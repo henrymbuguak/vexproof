@@ -1,0 +1,338 @@
+"""The benchmark: scans of the dataset's projects scored against the harness's observations.
+
+The dataset is py-reachability-bench: `projects.yaml` pins the projects, and its harness writes
+`observations/<name>/sweep.json` and `workload.json`, the two production-shaped runs that may
+contradict a clear (ADR 0019). This module only reads files; the command line runs the scans.
+
+The false-clear rate gets two approximate 95% upper bounds, assuming independent units: per
+clear, and per group, the headline. A group joins clears that share a deciding module within
+one package version, transitively and across projects (ADR 0019, docs/design.md "Statistics"):
+a closure error is a missing rule for how one module loads, and every clear resting on that
+module fails with it. A module-level clear is decided by every module its fix changes; a
+package-level clear (the package is never imported) by every module of the package, so it joins
+any group of the same package version.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+
+from vexproof.domain import Finding, Level, Verdict
+from vexproof.errors import IngestError
+from vexproof.evaluate.score import Evaluation, Observation, ScanRecord, evaluate, load_observation
+from vexproof.evidence.clear import relevant_modules
+
+ClearKind = Literal["module", "package"]
+RUNS = ("sweep", "workload")
+SHOWN = 4  # deciding modules listed per group in the report
+
+
+@dataclass(frozen=True)
+class BenchProject:
+    name: str
+    repo: str
+    commit: str
+    role: str
+    selection: str
+
+
+def load_projects(dataset: Path, role: str) -> tuple[BenchProject, ...]:
+    """The pinned projects with this role, in the file's order."""
+    try:
+        data = yaml.safe_load((dataset / "projects.yaml").read_text(encoding="utf-8"))
+        rows = data["projects"]
+        return tuple(
+            BenchProject(p["name"], p["repo"], p["commit"], p["role"], str(p["selection"]))
+            for p in rows
+            if p["role"] == role
+        )
+    except (OSError, yaml.YAMLError, KeyError, TypeError) as exc:
+        raise IngestError(f"not a py-reachability-bench dataset at {dataset}: {exc}") from exc
+
+
+def load_runs(folder: Path) -> tuple[Observation, ...]:
+    """The project's sweep and workload observations; at least one must exist."""
+    runs = []
+    for kind in RUNS:
+        path = folder / f"{kind}.json"
+        if path.is_file():
+            runs.append(load_observation(json.loads(path.read_text(encoding="utf-8"))))
+    if not runs:
+        raise IngestError(f"no observation in {folder} (expected sweep.json or workload.json)")
+    return tuple(runs)
+
+
+def merge(runs: Sequence[Observation]) -> Observation:
+    """One observation holding everything any production-shaped run loaded or executed."""
+    owners: dict[str, set[str]] = {}
+    for run in runs:
+        for dist, modules in run.module_distributions.items():
+            owners.setdefault(dist, set()).update(modules)
+    return Observation(
+        workload=" + ".join(r.workload for r in runs),
+        python=runs[0].python,
+        packages={k: v for r in runs for k, v in r.packages.items()},
+        seconds=sum(r.seconds for r in runs),
+        loaded_modules=frozenset().union(*(r.loaded_modules for r in runs)),
+        executed_functions=frozenset().union(*(r.executed_functions for r in runs)),
+        module_distributions={d: tuple(sorted(ms)) for d, ms in sorted(owners.items())},
+    )
+
+
+@dataclass(frozen=True)
+class Clear:
+    project: str
+    finding: Finding
+    kind: ClearKind
+    modules: frozenset[str]  # deciding modules; empty for a package-level clear
+    loaded: tuple[str, ...]  # deciding modules that loaded: any one contradicts the clear
+
+    @property
+    def contradicted(self) -> bool:
+        return bool(self.loaded)
+
+    @property
+    def version(self) -> tuple[str, str]:
+        return (self.finding.package.name, self.finding.package.version)
+
+
+def check_clear(project: str, finding: Finding, observation: Observation) -> Clear:
+    evidence = finding.evidence
+    if evidence is not None and evidence.level is Level.L0_NOT_IMPORTED:
+        loaded = observation.module_distributions.get(finding.package.name, ())
+        return Clear(project, finding, "package", frozenset(), tuple(sorted(loaded)))
+    modules = frozenset(relevant_modules(finding) or ())
+    if not modules:
+        raise IngestError(f"{finding.id}: a clear with no deciding modules")
+    loaded = tuple(sorted(m for m in modules if m in observation.loaded_modules))
+    return Clear(project, finding, "module", modules, loaded)
+
+
+def group_clears(clears: Iterable[Clear]) -> tuple[tuple[Clear, ...], ...]:
+    """ADR 0019 groups, largest first: clears sharing a deciding module in one package version."""
+    items = list(clears)
+    parent = list(range(len(items)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        parent[find(i)] = find(j)
+
+    first_by_key: dict[tuple[str, str, str], int] = {}
+    by_version: dict[tuple[str, str], list[int]] = {}
+    for i, clear in enumerate(items):
+        by_version.setdefault(clear.version, []).append(i)
+        for module in clear.modules:
+            union(i, first_by_key.setdefault((*clear.version, module), i))
+    for members in by_version.values():
+        # a package-level clear is decided by every module of its package version
+        if any(items[i].kind == "package" for i in members):
+            for i in members:
+                union(i, members[0])
+    groups: dict[int, list[Clear]] = {}
+    for i, clear in enumerate(items):
+        groups.setdefault(find(i), []).append(clear)
+    return tuple(
+        sorted((tuple(g) for g in groups.values()), key=lambda g: (-len(g), g[0].finding.id))
+    )
+
+
+def upper_bound(trials: int) -> float:
+    """Exact one-sided 95% upper bound on a rate with no failures in `trials` trials."""
+    return 1.0 if trials <= 0 else 1 - 0.05 ** (1 / trials)
+
+
+@dataclass(frozen=True)
+class ProjectResult:
+    project: BenchProject
+    evaluation: Evaluation
+    clears: tuple[Clear, ...]
+    coverage: Mapping[str, Mapping[str, Any]]  # per run kind: the harness's coverage figures
+
+
+@dataclass(frozen=True)
+class BenchResult:
+    role: str
+    projects: tuple[ProjectResult, ...]
+    groups: tuple[tuple[Clear, ...], ...]
+
+    @property
+    def clears(self) -> tuple[Clear, ...]:
+        return tuple(c for p in self.projects for c in p.clears)
+
+    @property
+    def contradicted(self) -> tuple[Clear, ...]:
+        return tuple(c for c in self.clears if c.contradicted)
+
+    @property
+    def contradicted_groups(self) -> int:
+        return sum(1 for g in self.groups if any(c.contradicted for c in g))
+
+    @property
+    def closure_missed(self) -> int:
+        return sum(len(p.evaluation.closure.missed) for p in self.projects if p.evaluation.closure)
+
+    @property
+    def sound(self) -> bool:
+        return not self.contradicted and not self.closure_missed
+
+    @property
+    def clear_bound(self) -> float | None:
+        return upper_bound(len(self.clears)) if not self.contradicted else None
+
+    @property
+    def group_bound(self) -> float | None:
+        return upper_bound(len(self.groups)) if not self.contradicted else None
+
+
+def score_project(
+    project: BenchProject, record: ScanRecord, runs: Sequence[Observation]
+) -> ProjectResult:
+    observation = merge(runs)
+    clears = tuple(
+        check_clear(project.name, f, observation)
+        for f in record.findings
+        if f.verdict is Verdict.NOT_AFFECTED
+    )
+    coverage = {
+        "sweep" if r.workload == "import_sweep.py" else "workload": r.coverage
+        for r in runs
+        if r.coverage
+    }
+    return ProjectResult(project, evaluate(record, observation), clears, coverage)
+
+
+def score(role: str, projects: Sequence[ProjectResult]) -> BenchResult:
+    return BenchResult(role, tuple(projects), group_clears(c for p in projects for c in p.clears))
+
+
+def _pct(value: float | None) -> str:
+    return "-" if value is None else f"{100 * value:.1f}%"
+
+
+def _coverage(cov: Mapping[str, Any] | None, done: str, total: str) -> str:
+    if not cov or not cov.get(total):
+        return "-"
+    return f"{cov.get(done)}/{cov.get(total)}"
+
+
+def render_markdown(result: BenchResult) -> str:
+    """The report: totals with both bounds first, then each project with its coverage."""
+    role = result.role
+    lines = [
+        f"# vexproof bench: {role} projects",
+        "",
+        f"All figures are for **{role}** projects"
+        + (" (rules were written against them)." if role == "tuning" else ".")
+        + " Bounds are approximate 95% upper bounds on the false-clear rate, assuming"
+        " independent units; the per-group bound is the headline (ADR 0019).",
+        "",
+        "| Measure | Result |",
+        "| --- | --- |",
+        f"| Projects | {len(result.projects)} |",
+        f"| Alerts | {sum(p.evaluation.alerts for p in result.projects)} |",
+        f"| Clears | {len(result.clears)} "
+        f"({sum(c.kind == 'module' for c in result.clears)} module-level, "
+        f"{sum(c.kind == 'package' for c in result.clears)} package-level) |",
+        f"| Independent groups | {len(result.groups)} |",
+        f"| Clears contradicted by a production-shaped run | {len(result.contradicted)} "
+        f"(in {result.contradicted_groups} group(s)) |",
+        f"| Loaded modules missing from a closure | {result.closure_missed} |",
+        f"| Upper bound per group (headline) | {_pct(result.group_bound)} |",
+        f"| Upper bound per clear | {_pct(result.clear_bound)} |",
+        "",
+        "A clear counts as not contradicted, not as proven: code no run exercised goes unseen,"
+        " so read the bounds with the coverage figures below.",
+        "",
+        "| Project | Selection | Alerts | Open | Clears | Groups touched | Contradicted "
+        "| Missing from closure | Reachable, function ran | Sweep modules | Workload modules "
+        "| Workload lines |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for p in result.projects:
+        ev = p.evaluation
+        touched = sum(1 for g in result.groups if any(c.project == p.project.name for c in g))
+        sweep, workload = p.coverage.get("sweep"), p.coverage.get("workload")
+        lines.append(
+            f"| {p.project.name} | {p.project.selection} | {ev.alerts} | {ev.open} "
+            f"| {len(p.clears)} | {touched} | {sum(c.contradicted for c in p.clears)} "
+            f"| {len(ev.closure.missed) if ev.closure else '-'} "
+            f"| {len(ev.confirmed)}/{len(ev.paths)} "
+            f"| {_coverage(sweep, 'production_modules_loaded', 'production_modules')} "
+            f"| {_coverage(workload, 'production_modules_loaded', 'production_modules')} "
+            f"| {_coverage(workload, 'production_lines_executed', 'production_lines')} |"
+        )
+    if result.contradicted:
+        lines += ["", "## Contradicted clears", ""]
+        for c in result.contradicted:
+            lines.append(
+                f"- {c.project}: {c.finding.advisory.id} in {c.finding.package.name} "
+                f"{c.finding.package.version} ({c.kind}-level): loaded {', '.join(c.loaded[:5])}"
+            )
+    lines += [
+        "",
+        "## Groups",
+        "",
+        "| Package | Version | Clears | Projects | Deciding modules |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for g in result.groups:
+        name, version = g[0].version
+        modules = sorted({m for c in g for m in c.modules})
+        shown = ", ".join(modules[:SHOWN]) + (
+            f" and {len(modules) - SHOWN} more" if len(modules) > SHOWN else ""
+        )
+        if any(c.kind == "package" for c in g):
+            shown = "the whole package" + (f"; {shown}" if shown else "")
+        projects = ", ".join(sorted({c.project for c in g}))
+        lines.append(f"| {name} | {version} | {len(g)} | {projects} | {shown} |")
+    return "\n".join(lines) + "\n"
+
+
+def to_json(result: BenchResult) -> dict[str, Any]:
+    return {
+        "role": result.role,
+        "clears": len(result.clears),
+        "groups": len(result.groups),
+        "contradicted_clears": len(result.contradicted),
+        "contradicted_groups": result.contradicted_groups,
+        "closure_missed": result.closure_missed,
+        "group_upper_bound": result.group_bound,
+        "clear_upper_bound": result.clear_bound,
+        "projects": [
+            {
+                "name": p.project.name,
+                "commit": p.project.commit,
+                "selection": p.project.selection,
+                "alerts": p.evaluation.alerts,
+                "open": p.evaluation.open,
+                "clears": len(p.clears),
+                "contradicted": [c.finding.advisory.id for c in p.clears if c.contradicted],
+                "closure_missed": list(p.evaluation.closure.missed) if p.evaluation.closure else [],
+                "reachable": len(p.evaluation.paths),
+                "reachable_confirmed": len(p.evaluation.confirmed),
+                "coverage": p.coverage,
+            }
+            for p in result.projects
+        ],
+        "group_list": [
+            {
+                "package": g[0].version[0],
+                "version": g[0].version[1],
+                "clears": [f"{c.project}:{c.finding.advisory.id}" for c in g],
+                "package_level": any(c.kind == "package" for c in g),
+                "modules": sorted({m for c in g for m in c.modules}),
+            }
+            for g in result.groups
+        ],
+    }

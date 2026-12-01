@@ -23,7 +23,8 @@ tuned on the cases they are scored on. A leaked split cannot be repaired after t
   sweep of production modules. Test-suite runs confirm reachable paths and picks, and are never
   compared with clears.
 - The false-clear rate is reported with two approximate 95% upper bounds, assuming independent groups, per clear and per group of clears sharing
-  a deciding module within one package version. The grouping is code in `vexproof eval`, and the
+  a deciding module within one package version. The grouping is code in `vexproof bench`
+  (`src/vexproof/evaluate/bench.py`), and the
   per-group bound is the headline.
 - Labels, project pins and workloads live in a separate, neutrally named repository with its own
   licence and changelog: [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench)
