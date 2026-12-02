@@ -165,6 +165,7 @@ class BenchResult:
     role: str
     projects: tuple[ProjectResult, ...]
     groups: tuple[tuple[Clear, ...], ...]
+    advisories: str = "the live OSV API"
 
     @property
     def clears(self) -> tuple[Clear, ...]:
@@ -212,8 +213,11 @@ def score_project(
     return ProjectResult(project, evaluate(record, observation), clears, coverage)
 
 
-def score(role: str, projects: Sequence[ProjectResult]) -> BenchResult:
-    return BenchResult(role, tuple(projects), group_clears(c for p in projects for c in p.clears))
+def score(
+    role: str, projects: Sequence[ProjectResult], advisories: str = "the live OSV API"
+) -> BenchResult:
+    groups = group_clears(c for p in projects for c in p.clears)
+    return BenchResult(role, tuple(projects), groups, advisories)
 
 
 def _pct(value: float | None) -> str:
@@ -240,6 +244,7 @@ def render_markdown(result: BenchResult) -> str:
         "| Measure | Result |",
         "| --- | --- |",
         f"| Projects | {len(result.projects)} |",
+        f"| Advisories | {result.advisories} |",
         f"| Alerts | {sum(p.evaluation.alerts for p in result.projects)} |",
         f"| Clears | {len(result.clears)} "
         f"({sum(c.kind == 'module' for c in result.clears)} module-level, "
@@ -302,6 +307,7 @@ def render_markdown(result: BenchResult) -> str:
 def to_json(result: BenchResult) -> dict[str, Any]:
     return {
         "role": result.role,
+        "advisories": result.advisories,
         "clears": len(result.clears),
         "groups": len(result.groups),
         "contradicted_clears": len(result.contradicted),

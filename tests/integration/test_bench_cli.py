@@ -11,6 +11,7 @@ from tests.unit.test_evaluate import _findings
 from vexproof import cli
 
 COMMIT = "a" * 40
+SHA = "c" * 64
 
 
 def _dataset(tmp_path: Path, loaded: list[str]) -> tuple[Path, Path]:
@@ -34,9 +35,13 @@ def _dataset(tmp_path: Path, loaded: list[str]) -> tuple[Path, Path]:
             }
         )
     )
+    (dataset / "labels").mkdir()
+    (dataset / "labels" / "osv-snapshot.yaml").write_text(
+        f"date: 2026-12-02\nurl: https://osv.example/all.zip\nsha256: {SHA}\nadvisories: 3\n"
+    )
     scans = tmp_path / "scans"
     scans.mkdir()
-    (scans / f"shop-{COMMIT[:12]}-no-model.json").write_text(
+    (scans / f"shop-{COMMIT[:12]}-no-model-osv-{SHA[:12]}.json").write_text(
         json.dumps(
             {
                 "source": "https://github.com/o/shop",
@@ -63,6 +68,8 @@ def test_bench_from_saved_scans(tmp_path: Path) -> None:
     assert "contradicted shop GHSA-l0 (package-level): PIL" in text
     assert "verdict: UNSOUND" in text
     assert out.read_text().startswith("# vexproof bench: tuning projects")
+    assert f"| Advisories | OSV PyPI snapshot 2026-12-02 (sha256 {SHA[:12]}) |" in out.read_text()
+    assert json.loads(data.read_text())["advisories"].startswith("OSV PyPI snapshot 2026-12-02")
     assert json.loads(data.read_text())["contradicted_clears"] == 1
 
 
@@ -100,3 +107,27 @@ def test_bench_missing_observations(tmp_path: Path) -> None:
     )
     assert result.exit_code == 2
     assert "no observation" in result.output
+
+
+def test_bench_needs_an_osv_snapshot_pin(tmp_path: Path) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    (dataset / "labels" / "osv-snapshot.yaml").unlink()
+    result = CliRunner().invoke(
+        cli.app, ["bench", str(dataset), "--scans", str(scans)], terminal_width=200
+    )
+    assert result.exit_code == 2
+    assert "no OSV snapshot pin" in " ".join(result.output.split())
+
+
+def test_live_osv_scans_are_kept_apart(tmp_path: Path) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    saved = scans / f"shop-{COMMIT[:12]}-no-model-osv-{SHA[:12]}.json"
+    saved.rename(scans / f"shop-{COMMIT[:12]}-no-model-osv-live.json")
+    out = tmp_path / "bench.md"
+    result = CliRunner().invoke(
+        cli.app,
+        ["bench", str(dataset), "--scans", str(scans), "--live-osv", "--markdown", str(out)],
+        terminal_width=200,
+    )
+    assert result.exit_code == 0, result.output
+    assert "| Advisories | the live OSV API (not reproducible) |" in out.read_text()

@@ -21,6 +21,7 @@ from vexproof.errors import VexproofError
 from vexproof.evaluate import bench
 from vexproof.evaluate.markdown import render_markdown, summary_rows
 from vexproof.evaluate.score import evaluate, load_observation, load_record
+from vexproof.intel.osv_snapshot import OSVSnapshot, SnapshotPin, snapshot_zip
 from vexproof.llm.budget import UsageReport
 from vexproof.llm.factory import ModelStack, build_stack, list_models
 from vexproof.llm.types import ModelError
@@ -651,10 +652,20 @@ def bench_command(
     release: Annotated[
         bool, typer.Option(help="Allow a held-out run: the release evaluation only (HELD-OUT.md)")
     ] = False,
+    osv_snapshot: Annotated[
+        Path | None,
+        typer.Option(help="OSV snapshot pin file (default: DATASET/labels/osv-snapshot.yaml)"),
+    ] = None,
+    live_osv: Annotated[
+        bool, typer.Option(help="Use today's OSV API instead of a snapshot (not reproducible)")
+    ] = False,
     markdown: Annotated[Path | None, typer.Option(help="Write the report here")] = None,
     json_out: Annotated[Path | None, typer.Option("--json", help="Write the results here")] = None,
 ) -> None:
-    """Scan the dataset's projects and score every clear against the harness's observations."""
+    """Scan the dataset's projects and score every clear against the harness's observations.
+
+    Advisories come from the dataset's pinned OSV snapshot, so a result can be reproduced later.
+    """
     if role not in {"tuning", "held-out"}:
         raise typer.BadParameter("role is tuning or held-out")
     if role == "held-out" and not release:
@@ -664,7 +675,15 @@ def bench_command(
         )
         raise typer.Exit(code=2)
     settings = Settings()
+    pin_file = None if live_osv else osv_snapshot or dataset / "labels" / "osv-snapshot.yaml"
+    if pin_file and not pin_file.is_file():
+        console.print(
+            f"[red]error:[/red] no OSV snapshot pin at {escape(str(pin_file))}; pass"
+            " --osv-snapshot PIN, or --live-osv for today's advisories (not reproducible)"
+        )
+        raise typer.Exit(code=2)
     try:
+        advisories = _BenchAdvisories(pin_file, settings.cache_dir)
         projects = bench.load_projects(dataset, role)
         if only:
             projects = tuple(p for p in projects if p.name in only)
@@ -672,14 +691,14 @@ def bench_command(
         results = []
         for project in projects:
             runs = bench.load_runs(folder / project.name)
-            record = load_record(_bench_scan(settings, project, scans, model=model, rescan=rescan))
-            results.append(bench.score_project(project, record, runs))
+            scan = _bench_scan(settings, project, scans, advisories, model=model, rescan=rescan)
+            results.append(bench.score_project(project, load_record(scan), runs))
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     except VexproofError as exc:
         console.print(f"[red]error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=2) from exc
-    result = bench.score(role, results)
+    result = bench.score(role, results, advisories.label)
     _render_bench(result)
     if markdown:
         markdown.write_text(bench.render_markdown(result), encoding="utf-8")
@@ -691,17 +710,52 @@ def bench_command(
         raise typer.Exit(code=1)
 
 
+class _BenchAdvisories:
+    """Where a bench run's advisories come from: a pinned OSV snapshot, opened once if needed."""
+
+    def __init__(self, pin_file: Path | None, cache_dir: Path) -> None:
+        self._cache_dir = cache_dir
+        self._snapshot: OSVSnapshot | None = None
+        self.pin = SnapshotPin.load(pin_file) if pin_file else None
+
+    @property
+    def label(self) -> str:
+        return self.pin.label if self.pin else "the live OSV API (not reproducible)"
+
+    @property
+    def tag(self) -> str:
+        """Part of a saved scan's file name, so a scan is reused only with the same advisories."""
+        return f"osv-{self.pin.sha256[:12]}" if self.pin else "osv-live"
+
+    def snapshot(self) -> OSVSnapshot | None:
+        if self.pin and self._snapshot is None:
+            console.print(f"opening {escape(self.pin.label)}")
+            path = snapshot_zip(self.pin, self._cache_dir)
+            self._snapshot = OSVSnapshot.open(path, self.pin)
+        return self._snapshot
+
+
 def _bench_scan(
-    settings: Settings, project: bench.BenchProject, folder: Path, *, model: bool, rescan: bool
+    settings: Settings,
+    project: bench.BenchProject,
+    folder: Path,
+    advisories: _BenchAdvisories,
+    *,
+    model: bool,
+    rescan: bool,
 ) -> dict[str, object]:
     """The project's scan at its pinned commit, from `folder` if saved there before."""
-    path = folder / f"{project.name}-{project.commit[:12]}-{'model' if model else 'no-model'}.json"
+    kind = "model" if model else "no-model"
+    path = folder / f"{project.name}-{project.commit[:12]}-{kind}-{advisories.tag}.json"
     if path.is_file() and not rescan:
         data: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
         return data
     console.print(f"scanning {escape(project.name)} at {project.commit[:12]}")
     outcome = run_scan(
-        settings, ScanRequest(target=project.repo, commit=project.commit, model=model)
+        settings,
+        ScanRequest(
+            target=project.repo, commit=project.commit, model=model, osv=advisories.snapshot()
+        ),
     )
     document = payload(outcome.result, outcome.usage)
     folder.mkdir(parents=True, exist_ok=True)

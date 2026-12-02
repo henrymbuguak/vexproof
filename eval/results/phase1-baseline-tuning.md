@@ -1,14 +1,18 @@
-# Phase 1 baseline: tuning set (1 December 2026)
+# Phase 1 baseline: tuning set (1 December 2026, restated 2 December)
 
 `vexproof bench` on the six tuning projects of
 [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), without the
-model, from `develop` at `862120d`, against the dataset's observations at `5b892c1` (an import
-sweep and a production-shaped workload per project, each run in Docker with the network off).
-To reproduce, with the dataset checked out next to this repository:
+model, against the dataset's observations (an import sweep and a production-shaped workload per
+project, each run in Docker with the network off) and the advisories in its pinned OSV snapshot
+(`labels/osv-snapshot.yaml`: OSV's PyPI export of 2 December 2026, 27,143 records, checked by
+SHA-256). To reproduce, with the dataset checked out next to this repository:
 
 ```bash
 uv run vexproof bench ../py-reachability-bench --no-model --rescan --markdown bench.md
 ```
+
+The snapshot zip is downloaded once and checked against the pin. OSV replaces its export daily,
+so after 2 December the pinned zip has to come from the pin's `archive` copy.
 
 ## How this differs from the 30 groups quoted on 30 November
 
@@ -33,6 +37,17 @@ feasibility pass of 21 November: it was never checked against a run, and predate
 deploy-command rule. Held-out projects are not scanned during development (the dataset's
 `HELD-OUT.md`), so it stands as quoted until the release evaluation replaces it.
 
+## Restated 2 December: a pinned OSV snapshot
+
+The 1 December run (`develop` at `862120d`, dataset at `5b892c1`) read advisories from the live
+OSV API, which changes daily, so it could not be rerun to the same alerts. `vexproof bench` now
+reads the snapshot the dataset pins, the same one its labels use. The clears, groups and bounds
+are unchanged. One alert fewer: the live API matches PYSEC-2024-230 (certifi) to justdjango's
+certifi 2019.3.9 through the record's git range, while the record's own PyPI range, and the
+GitHub advisory it aliases, start at 2021.5.30. The snapshot follows the PyPI range. That alert
+was open, so no clear depends on it. babybuddy's workload lines are from the dataset's fixed
+clock (its #12). The pin is the dataset's #13.
+
 ## Results
 
 All figures are for **tuning** projects (rules were written against them). Bounds are approximate 95% upper bounds on the false-clear rate, assuming independent units; the per-group bound is the headline (ADR 0019).
@@ -40,7 +55,8 @@ All figures are for **tuning** projects (rules were written against them). Bound
 | Measure | Result |
 | --- | --- |
 | Projects | 6 |
-| Alerts | 626 |
+| Advisories | OSV PyPI snapshot 2026-12-02 (sha256 688ab5ad6f22) |
+| Alerts | 625 |
 | Clears | 37 (35 module-level, 2 package-level) |
 | Independent groups | 24 |
 | Clears contradicted by a production-shaped run | 0 (in 0 group(s)) |
@@ -53,9 +69,9 @@ A clear counts as not contradicted, not as proven: code no run exercised goes un
 | Project | Selection | Alerts | Open | Clears | Groups touched | Contradicted | Missing from closure | Reachable, function ran | Sweep modules | Workload modules | Workload lines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | shop | hand | 96 | 82 | 14 | 9 | 0 | 0 | 0/0 | 27/27 | 25/27 | 152/317 |
-| justdjango | hand | 140 | 123 | 17 | 11 | 0 | 0 | 0/0 | 22/22 | 17/22 | 312/919 |
+| justdjango | hand | 139 | 122 | 17 | 11 | 0 | 0 | 0/0 | 22/22 | 17/22 | 312/919 |
 | healthchecks | hand | 40 | 36 | 4 | 2 | 0 | 0 | 0/0 | 193/193 | 185/193 | 3139/7710 |
-| babybuddy | hand | 126 | 126 | 0 | 0 | 0 | 0 | 0/0 | 98/99 | 90/99 | 2238/3892 |
+| babybuddy | hand | 126 | 126 | 0 | 0 | 0 | 0 | 0/0 | 98/99 | 90/99 | 2219/3892 |
 | djangogirls | hand | 114 | 112 | 2 | 2 | 0 | 0 | 0/0 | 133/133 | 107/133 | 1036/4374 |
 | netbox | hand | 110 | 110 | 0 | 0 | 0 | 0 | 0/0 | 589/589 | 576/589 | 11975/37728 |
 
