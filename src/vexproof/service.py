@@ -13,6 +13,7 @@ from vexproof.domain import Verdict
 from vexproof.ingest.repo import checkout
 from vexproof.intel.cache import Cache
 from vexproof.intel.http import JsonHttp, make_client
+from vexproof.intel.osv_snapshot import OSVSnapshot
 from vexproof.llm.factory import Api, ModelConfig, ModelStack, build_stack
 from vexproof.llm.recording import Mode
 from vexproof.pipeline import (
@@ -40,6 +41,7 @@ class ScanRequest:
     model: bool | None = None  # None: on when one is configured
     trace: bool = True
     workspace: Path = Path(".vexproof-cache/repos")
+    osv: OSVSnapshot | None = None  # advisories from a fixed snapshot, not the live API
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,11 @@ def run_scan(
                 repo_path,
                 http=http,
                 config=IntelConfig(
-                    settings.osv_url, settings.kev_url, settings.epss_url, settings.workers
+                    settings.osv_url,
+                    settings.kev_url,
+                    settings.epss_url,
+                    settings.workers,
+                    osv=request.osv,
                 ),
                 analyzers=analyzers,
                 model=stack,

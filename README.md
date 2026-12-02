@@ -554,7 +554,9 @@ dataset's observations (an import sweep and a workload per project, run in Docke
 uv run vexproof bench ../py-reachability-bench --no-model --markdown bench.md
 ```
 
-It scans each project at its pinned commit (or reuses a saved scan), and reports both
+It scans each project at its pinned commit (or reuses a saved scan), with advisories from the
+OSV snapshot the dataset pins (`labels/osv-snapshot.yaml`, checked by SHA-256, so a result can
+be rerun to the same alerts; `--live-osv` uses today's API instead), and reports both
 approximate 95% upper bounds on the false-clear rate: per clear, and per group of clears that
 share a deciding module within one package version (ADR 0019), the headline. Held-out projects
 are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`).

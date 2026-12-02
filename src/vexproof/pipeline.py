@@ -33,6 +33,7 @@ from vexproof.intel.epss import load_epss
 from vexproof.intel.http import JsonHttp
 from vexproof.intel.kev import load_kev
 from vexproof.intel.osv import OSVClient
+from vexproof.intel.osv_snapshot import OSVSnapshot
 from vexproof.llm.factory import ModelStack
 from vexproof.llm.types import BudgetExceededError, ModelError
 from vexproof.sources.git import GitFixFetcher
@@ -60,6 +61,7 @@ class IntelConfig:
     kev_url: str
     epss_url: str
     workers: int = 8
+    osv: OSVSnapshot | None = None  # a fixed snapshot instead of the live API (benchmarks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,7 +143,7 @@ def merge_requirement_pins(
 def gather_intel(
     packages: Sequence[Package], http: JsonHttp, config: IntelConfig
 ) -> tuple[Finding, ...]:
-    osv = OSVClient(http, config.osv_url)
+    osv: OSVClient | OSVSnapshot = config.osv or OSVClient(http, config.osv_url)
     ids_by_package = osv.advisory_ids(packages)
     unique_ids = sorted({i for ids in ids_by_package.values() for i in ids})
     with ThreadPoolExecutor(max_workers=config.workers) as pool:
