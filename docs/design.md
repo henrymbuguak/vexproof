@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, approximate 95% upper bound assuming independent groups | 8.7% from 33 groups on the feasibility projects (0 contradicted, pass 2), but 30 of those groups come from projects the rules were tuned on; 63% from the 3 that were not | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 11.7% from 24 tuning groups (`vexproof bench`, 1 December: 37 clears, none contradicted by a production-shaped run); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | Not tested | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -90,7 +90,7 @@ vexproof already has the right trust model; what it lacks is reach, evidence and
 | --- | --- | --- |
 | Most alerts stay open | 172 of 231 open | Agent loop |
 | Accuracy rests on a tiny sample | 14 hand labels, two Django projects | Evaluation plan |
-| The false-clear claim is weak | 33 groups bound the rate below 8.7%, but only 3 come from projects the rules were not tuned on, a held-out bound near 63% | Evaluation plan |
+| The false-clear claim is weak | 24 tuning groups bound the rate below 11.7%, and only 3 groups come from projects the rules were not tuned on, a held-out bound near 63% | Evaluation plan |
 | A wrong pick with a real quote can pass | The verifier checks grounding, not meaning | Agent loop, verifier contract |
 | No tool use, no MCP, no Claude | The model only picks among candidates | Provider layer, MCP server |
 | Untrusted text reaches the model untested | Advisories and commits are attacker-writable | Security and threat model |
@@ -624,6 +624,14 @@ because those projects were blocked (both rules dropped). That gives 30 tuning g
 3 held-out groups from hand-picked projects (fastapi-realworld, 63.2%). All bounds here are
 approximate 95% upper bounds assuming independent groups.
 
+**Restated 1 December**, from `vexproof bench` rather than a hand count
+(`eval/results/phase1-baseline-tuning.md`): 37 tuning clears in 24 groups, none contradicted,
+11.7%. The 30 groups above held one wrong clear, a gunicorn advisory cleared for babybuddy,
+which gunicorn serves. The benchmark found it once its harness ran each project's documented
+server; the scanner now treats deploy commands as entry points (ADR 0023), and gunicorn's
+computed imports block babybuddy's other clears until a rule is reviewed. The 3 hand-picked
+held-out groups were never checked against a run and stay as quoted until the release.
+
 - **Headline:** the held-out per-group bound from projects chosen by the dataset's fixed
   selection rule (`SELECTION.md`, version 2, frozen 30 November), run once at `v1.0.0` and
   published unchanged (ADR 0019). Its size is not known in advance, because nobody runs a tool
@@ -648,7 +656,7 @@ Begin with a two-day feasibility check before any labelling: confirm each candid
 - [x] Build the tracing harness and workload scripts per project: `harness/` in the dataset (Docker, network off, PyPI as of each commit's date, deterministic runs), with an import sweep and a production-shaped workload for each of the 6 tuning projects; held-out workloads are written by Curation, sealed
 - [ ] Label 100 or more advisories and confirm each by a second method
 - [x] Implement `vexproof bench` with the metrics and both confidence bounds, per clear and per module group, with the grouping rule in code (pick accuracy waits for the labels; cost and latency come from the scans' records)
-- [ ] Publish baseline results for the current pipeline on the tuning set; the held-out baseline is part of the `v1.0.0` evaluation, since publishing held-out results spends the set
+- [x] Publish baseline results for the current pipeline on the tuning set (`eval/results/phase1-baseline-tuning.md`: 37 clears, 24 groups, 11.7%, none contradicted; without the model); the held-out baseline is part of the `v1.0.0` evaluation, since publishing held-out results spends the set
 
 Acceptance: the benchmark repo is public with a licence and a changelog; the baseline report is reproducible from one command.
 
