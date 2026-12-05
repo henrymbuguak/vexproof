@@ -57,15 +57,16 @@ def load_projects(dataset: Path, role: str) -> tuple[BenchProject, ...]:
 
 
 def load_runs(folder: Path) -> tuple[Observation, ...]:
-    """The project's sweep and workload observations; at least one must exist."""
-    runs = []
-    for kind in RUNS:
-        path = folder / f"{kind}.json"
-        if path.is_file():
-            runs.append(load_observation(json.loads(path.read_text(encoding="utf-8"))))
-    if not runs:
-        raise IngestError(f"no observation in {folder} (expected sweep.json or workload.json)")
-    return tuple(runs)
+    """The project's sweep and workload observations, or none: then it has no run-time check.
+
+    The dataset keeps a project the harness can't run and reports its clears as unchecked, so
+    that the set isn't biased toward projects that are easy to run (its SELECTION.md).
+    """
+    return tuple(
+        load_observation(json.loads(path.read_text(encoding="utf-8")))
+        for kind in RUNS
+        if (path := folder / f"{kind}.json").is_file()
+    )
 
 
 def merge(runs: Sequence[Observation]) -> Observation:
@@ -83,6 +84,11 @@ def merge(runs: Sequence[Observation]) -> Observation:
         executed_functions=frozenset().union(*(r.executed_functions for r in runs)),
         module_distributions={d: tuple(sorted(ms)) for d, ms in sorted(owners.items())},
     )
+
+
+_NO_RUN = Observation(
+    workload="none", python="", loaded_modules=frozenset(), executed_functions=frozenset()
+)
 
 
 @dataclass(frozen=True)
@@ -158,6 +164,7 @@ class ProjectResult:
     evaluation: Evaluation
     clears: tuple[Clear, ...]
     coverage: Mapping[str, Mapping[str, Any]]  # per run kind: the harness's coverage figures
+    unchecked: tuple[Finding, ...] = ()  # clears with no run to check them against
 
 
 @dataclass(frozen=True)
@@ -174,6 +181,15 @@ class BenchResult:
     @property
     def contradicted(self) -> tuple[Clear, ...]:
         return tuple(c for c in self.clears if c.contradicted)
+
+    @property
+    def unchecked(self) -> tuple[Finding, ...]:
+        """Clears of projects with no run-time check: reported, never counted in a bound."""
+        return tuple(f for p in self.projects for f in p.unchecked)
+
+    @property
+    def unchecked_projects(self) -> tuple[str, ...]:
+        return tuple(p.project.name for p in self.projects if p.unchecked)
 
     @property
     def contradicted_groups(self) -> int:
@@ -199,12 +215,11 @@ class BenchResult:
 def score_project(
     project: BenchProject, record: ScanRecord, runs: Sequence[Observation]
 ) -> ProjectResult:
+    cleared = tuple(f for f in record.findings if f.verdict is Verdict.NOT_AFFECTED)
+    if not runs:
+        return ProjectResult(project, evaluate(record, _NO_RUN), (), {}, cleared)
     observation = merge(runs)
-    clears = tuple(
-        check_clear(project.name, f, observation)
-        for f in record.findings
-        if f.verdict is Verdict.NOT_AFFECTED
-    )
+    clears = tuple(check_clear(project.name, f, observation) for f in cleared)
     coverage = {
         "sweep" if r.workload == "import_sweep.py" else "workload": r.coverage
         for r in runs
@@ -252,6 +267,9 @@ def render_markdown(result: BenchResult) -> str:
         f"| Independent groups | {len(result.groups)} |",
         f"| Clears contradicted by a production-shaped run | {len(result.contradicted)} "
         f"(in {result.contradicted_groups} group(s)) |",
+        f"| Clears with no run-time check (not in the bounds) | {len(result.unchecked)}"
+        + (f" ({', '.join(result.unchecked_projects)})" if result.unchecked else "")
+        + " |",
         f"| Loaded modules missing from a closure | {result.closure_missed} |",
         f"| Upper bound per group (headline) | {_pct(result.group_bound)} |",
         f"| Upper bound per clear | {_pct(result.clear_bound)} |",
@@ -268,6 +286,12 @@ def render_markdown(result: BenchResult) -> str:
         ev = p.evaluation
         touched = sum(1 for g in result.groups if any(c.project == p.project.name for c in g))
         sweep, workload = p.coverage.get("sweep"), p.coverage.get("workload")
+        if p.unchecked:
+            lines.append(
+                f"| {p.project.name} | {p.project.selection} | {ev.alerts} | {ev.open} "
+                f"| {len(p.unchecked)}, no run-time check | - | - | - | - | - | - | - |"
+            )
+            continue
         lines.append(
             f"| {p.project.name} | {p.project.selection} | {ev.alerts} | {ev.open} "
             f"| {len(p.clears)} | {touched} | {sum(c.contradicted for c in p.clears)} "
@@ -312,6 +336,7 @@ def to_json(result: BenchResult) -> dict[str, Any]:
         "groups": len(result.groups),
         "contradicted_clears": len(result.contradicted),
         "contradicted_groups": result.contradicted_groups,
+        "unchecked_clears": len(result.unchecked),
         "closure_missed": result.closure_missed,
         "group_upper_bound": result.group_bound,
         "clear_upper_bound": result.clear_bound,
@@ -323,6 +348,7 @@ def to_json(result: BenchResult) -> dict[str, Any]:
                 "alerts": p.evaluation.alerts,
                 "open": p.evaluation.open,
                 "clears": len(p.clears),
+                "unchecked": [f.advisory.id for f in p.unchecked],
                 "contradicted": [c.finding.advisory.id for c in p.clears if c.contradicted],
                 "closure_missed": list(p.evaluation.closure.missed) if p.evaluation.closure else [],
                 "reachable": len(p.evaluation.paths),

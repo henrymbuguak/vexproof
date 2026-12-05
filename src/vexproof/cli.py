@@ -17,7 +17,7 @@ from vexproof import __version__
 from vexproof.config import Settings
 from vexproof.domain import Finding, Level, ServiceProfile
 from vexproof.domain.profile import load_service_profile
-from vexproof.errors import VexproofError
+from vexproof.errors import IngestError, VexproofError
 from vexproof.evaluate import bench
 from vexproof.evaluate.markdown import render_markdown, summary_rows
 from vexproof.evaluate.score import evaluate, load_observation, load_record
@@ -688,6 +688,8 @@ def bench_command(
         if only:
             projects = tuple(p for p in projects if p.name in only)
         folder = observations or dataset / "observations"
+        if not folder.is_dir():
+            raise IngestError(f"no observation folder at {folder}")
         results = []
         for project in projects:
             runs = bench.load_runs(folder / project.name)
@@ -773,7 +775,7 @@ def _render_bench(result: bench.BenchResult) -> None:
             escape(p.project.name),
             str(ev.alerts),
             str(ev.open),
-            str(len(p.clears)),
+            f"{len(p.unchecked)}, no run-time check" if p.unchecked else str(len(p.clears)),
             str(sum(c.contradicted for c in p.clears)),
             str(len(ev.closure.missed)) if ev.closure else "-",
         )
@@ -793,6 +795,11 @@ def _render_bench(result: bench.BenchResult) -> None:
             else f"{len(result.contradicted)} contradicted: no bound"
         )
     )
+    if result.unchecked:
+        console.print(
+            f"{len(result.unchecked)} clears with no run-time check, not counted in the bounds"
+            f" ({escape(', '.join(result.unchecked_projects))}: no observations)"
+        )
     verdict = "[green]sound[/green]" if result.sound else "[red]UNSOUND[/red]"
     console.print(f"verdict: {verdict}")
 

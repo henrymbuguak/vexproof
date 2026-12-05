@@ -131,3 +131,16 @@ def test_live_osv_scans_are_kept_apart(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     assert "| Advisories | the live OSV API (not reproducible) |" in out.read_text()
+
+
+def test_a_project_without_observations_is_unchecked(tmp_path: Path) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    for path in (dataset / "observations" / "shop").iterdir():
+        path.unlink()
+    result = CliRunner().invoke(
+        cli.app, ["bench", str(dataset), "--scans", str(scans)], terminal_width=200
+    )
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert "3 clears with no run-time check, not counted in the bounds (shop" in text
+    assert "0 clears in 0 independent groups" in text

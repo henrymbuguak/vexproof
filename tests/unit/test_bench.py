@@ -151,8 +151,7 @@ def test_load_projects_and_runs(tmp_path: Path) -> None:
     assert [p.selection for p in bench.load_projects(dataset, "held-out")] == ["rule-v3"]
     with pytest.raises(IngestError, match="not a py-reachability-bench dataset"):
         bench.load_projects(tmp_path / "nowhere", "tuning")
-    with pytest.raises(IngestError, match="no observation"):
-        bench.load_runs(tmp_path / "observations" / "shop")
+    assert bench.load_runs(tmp_path / "observations" / "shop") == ()  # no run-time check
 
 
 def test_score_and_report() -> None:
@@ -192,3 +191,27 @@ def test_score_and_report() -> None:
     assert not broken.sound
     assert broken.group_bound is None
     assert "## Contradicted clears" in bench.render_markdown(broken)
+
+
+def test_a_project_with_no_runs_is_reported_unchecked() -> None:
+    checked = bench.BenchProject("shop", "https://github.com/o/shop", "a" * 40, "tuning", "hand")
+    broken = bench.BenchProject("wms", "https://github.com/o/wms", "b" * 40, "held-out", "rule-v3")
+    findings = (_cleared("GHSA-ok", "PIL.ImageMath"), finding("GHSA-open"))
+    result = bench.score(
+        "held-out",
+        [
+            bench.score_project(checked, ScanRecord(findings=findings), (_observation(("PIL",)),)),
+            bench.score_project(broken, ScanRecord(findings=findings), ()),
+        ],
+    )
+    # the unchecked clear is reported but counts in neither bound: 1 clear, 1 group
+    assert [f.advisory.id for f in result.unchecked] == ["GHSA-ok"]
+    assert result.unchecked_projects == ("wms",)
+    assert len(result.clears) == 1
+    assert result.group_bound == pytest.approx(bench.upper_bound(1))
+    text = bench.render_markdown(result)
+    assert "| Clears with no run-time check (not in the bounds) | 1 (wms) |" in text
+    assert "| wms | rule-v3 | 2 | 1 | 1, no run-time check | - |" in text
+    data = bench.to_json(result)
+    assert data["unchecked_clears"] == 1
+    assert data["projects"][1]["unchecked"] == ["GHSA-ok"]
