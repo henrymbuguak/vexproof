@@ -633,12 +633,12 @@ computed imports block babybuddy's other clears until a rule is reviewed. The 3 
 held-out groups were never checked against a run and stay as quoted until the release.
 
 - **Headline:** the held-out per-group bound from projects chosen by the dataset's fixed
-  selection rule (`SELECTION.md`, version 2, frozen 30 November), run once at `v1.0.0` and
+  selection rule (`SELECTION.md`, version 3, frozen 30 November), run once at `v1.0.0` and
   published unchanged (ADR 0019). Its size is not known in advance, because nobody runs a tool
-  on those projects before then. The 13 hand-picked held-out projects had their blocker lists
+  on those projects before then. The 11 hand-picked held-out projects had their blocker lists
   read in the feasibility passes, so they are reported as a separate tier and never pooled into
   the headline.
-- **Beside it:** the tuning-set bound, about 10%, always labelled as tuning and never quoted
+- **Beside it:** the tuning-set bound, 11.7% from 24 groups today, always labelled as tuning and never quoted
   alone.
 - **Long-run goal:** below 2%, about 150 held-out groups. Pass 2 shows what limits them: ten of
   sixteen candidates import by computed name in their own code, so held-out groups grow through
@@ -652,7 +652,7 @@ is contradicted; the repeated pass reports the groups available.
 
 Begin with a two-day feasibility check before any labelling: confirm each candidate project installs and runs its tests from a lockfile or container, then run the current pipeline and count deterministic clears. (From 30 November, projects chosen by the selection rule are not scanned before `v1.0.0`; only installing is checked, as part of the rule.) If ten projects will not install, go ahead with six. Count independent groups, not clears. If they yield fewer than 150 groups, restate the false-clear target for the number available (60 groups gives a 5% bound) before the benchmark is built, not after (restated on 21 November: Phase 1a, "False-clear target"), and prefer adding projects with different package versions over adding alerts.
 
-- [x] Choose and pin 10 or more third-party projects: 17 hand-picked projects pinned (6 tuning, 11 held-out) in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), with a frozen rule (`SELECTION.md` version 2) that adds up to 30 held-out projects, and a held-out protocol (`HELD-OUT.md`): held-out workloads and labels are written in a separate curation role that never sees vexproof, sealed in a private repository with a published hash, and released with the `v1.0.0` results
+- [x] Choose and pin 10 or more third-party projects: 42 projects pinned in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench): 6 tuning, and 36 held-out, of which 11 were picked by hand and 25 chosen by the frozen selection rule (`SELECTION.md` version 3, search snapshot of 30 November), and a held-out protocol (`HELD-OUT.md`): held-out workloads and labels are written in a separate curation role that never sees vexproof, sealed in a private repository with a published hash, and released with the `v1.0.0` results
 - [x] Build the tracing harness and workload scripts per project: `harness/` in the dataset (Docker, network off, PyPI as of each commit's date, deterministic runs), with an import sweep and a production-shaped workload for each of the 6 tuning projects; held-out workloads are written by Curation, sealed
 - [ ] Label 100 or more advisories and confirm each by a second method
 - [x] Implement `vexproof bench` with the metrics and both confidence bounds, per clear and per module group, with the grouping rule in code (pick accuracy waits for the labels; cost and latency come from the scans' records)
