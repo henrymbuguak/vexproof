@@ -57,7 +57,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | --- | --- |
 | 0: Claude as a second model | **Released as [`v0.2.0`](CHANGELOG.md)** (19 November). Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5 matched every hand-checked pick (13 of 13 on the shop, 9 of 9 on justdjango for Haiku), and no clear was contradicted at run time |
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
-| 1: Public benchmark | **In progress.** 42 projects pinned in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench) (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, 357 advisory labels on three tuning projects, each confirmed by a second method, and `vexproof bench`, which reads them. The dataset's first release is next |
+| 1: Public benchmark | **Complete** (9 December). [py-reachability-bench `v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0): 42 pinned projects (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and 357 advisory labels on three tuning projects, each confirmed by a second method. `vexproof bench` scores clears against both the runs and the labels |
 | 2: Agent loop with cached tool calls | Planned |
 | 3: MCP server and Claude Code integration | Planned |
 | 4: Prompt-injection test suite | Planned |

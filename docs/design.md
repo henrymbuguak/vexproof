@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, approximate 95% upper bound assuming independent groups | 11.7% from 24 tuning groups (`vexproof bench`, 1 December: 37 clears, none contradicted by a production-shaped run); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 11.7% from 24 tuning groups (`vexproof bench`, 1 December, restated 9 December: 37 clears, none contradicted by a production-shaped run, and all 35 on labelled projects labelled not-reachable); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | Not tested | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -659,6 +659,8 @@ Begin with a two-day feasibility check before any labelling: confirm each candid
 - [x] Publish baseline results for the current pipeline on the tuning set (`eval/results/phase1-baseline-tuning.md`: 37 clears, 24 groups, 11.7%, none contradicted; without the model; restated 9 December against the new workloads and the labels, unchanged: all 35 clears on labelled projects are labelled not-reachable, and 9 advisories labelled reachable on healthchecks were never raised); the held-out baseline is part of the `v1.0.0` evaluation, since publishing held-out results spends the set
 
 Acceptance: the benchmark repo is public with a licence and a changelog; the baseline report is reproducible from one command.
+
+Acceptance met on 9 December 2026: the dataset is released as [`v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0), and the baseline reproduces from one command (`eval/results/phase1-baseline-tuning.md`, restated 9 December).
 
 ### Phase 2: Agent loop (week 4)
 
