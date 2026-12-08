@@ -47,9 +47,9 @@ uv run vexproof serve      # open http://127.0.0.1:8000 and choose Demo result
 
 ---
 
-## Status on `develop` (30 November 2026)
+## Status on `develop` (9 December 2026)
 
-The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0022. Muse Spark stays the
+The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0024. Muse Spark stays the
 default model until the benchmark compares it with Claude, and no clear ever depends on a model
 ([ADR 0020](docs/adr/0020-model-may-block-never-enable-clear.md)).
 
