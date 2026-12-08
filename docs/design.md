@@ -664,6 +664,9 @@ Acceptance met on 9 December 2026: the dataset is released as [`v0.1.0`](https:/
 
 ### Phase 2: Agent loop (week 4)
 
+Phase 2 opens with the inventory, because the benchmark's labels showed what the scan never sees: on healthchecks, which pins 9 packages, 40 labelled advisories match no alert, and 9 of them are labelled reachable (urllib3, certifi and idna, installed through requests). Fixing it first also fixes the alert set that the rest of the phase is measured on.
+
+- [ ] Resolve the full installed set without running code (ADR 0024): every package pip would install as of the commit's day, read from metadata only; complete lockfiles and given SBOMs read as they are; packages that deploy files install added; an unresolved package blocks every clear and is reported. Run the benchmark before and after
 - [ ] Convert `Tracer._review` to native tool calls with append-only history; confirm cache reads in the usage records
 - [ ] Move synonym and wrapper repair into the Muse adapter
 - [ ] Add typed edges with one verifier check per kind, starting with signals and registries, each anchored in reached code; template edges wait for a Django template parser
@@ -672,7 +675,7 @@ Acceptance met on 9 December 2026: the dataset is released as [`v0.1.0`](https:/
 - [ ] Move the Django notes into framework files
 - [ ] Run the benchmark with and without each addition
 
-Acceptance: the picked-but-no-path group on the tuning set is halved; zero new false clears; every agent verdict has a verifier-written evidence chain.
+Acceptance: no advisory labelled reachable on the tuning set goes unraised; the picked-but-no-path group on the tuning set is halved; zero new false clears, whether contradicted by a run or labelled reachable; every agent verdict has a verifier-written evidence chain.
 
 ### Phase 3: MCP server and Claude Code (week 5)
 
