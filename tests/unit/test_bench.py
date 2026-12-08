@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tests.report_fixtures import DJANGO, PILLOW, finding
 from tests.unit.test_evaluate import _cleared
@@ -215,3 +216,133 @@ def test_a_project_with_no_runs_is_reported_unchecked() -> None:
     data = bench.to_json(result)
     assert data["unchecked_clears"] == 1
     assert data["projects"][1]["unchecked"] == ["GHSA-ok"]
+
+
+def _labels_file(tmp_path: Path, rows: list[dict[str, object]]) -> Path:
+    path = tmp_path / "shop.yaml"
+    path.write_text(yaml.safe_dump({"project": "shop", "labels": rows}), encoding="utf-8")
+    return path
+
+
+def _row(
+    advisory: str,
+    label: str,
+    *,
+    package: str = "Pillow",
+    scope: str = "function",
+    second: bool = True,
+    aliases: tuple[str, ...] = (),
+) -> dict[str, object]:
+    return {
+        "advisory": advisory,
+        "aliases": list(aliases),
+        "package": package,
+        "label": label,
+        "vulnerable": {"scope": scope},
+        "second_method": {"method": "second-reader", "result": "agrees"} if second else {},
+    }
+
+
+def test_labels_without_a_second_method_are_not_used(tmp_path: Path) -> None:
+    labels = bench.load_labels(
+        _labels_file(tmp_path, [_row("A", "reachable"), _row("B", "reachable", second=False)])
+    )
+    assert labels is not None
+    assert [label.advisory for label in labels] == ["A"]
+    assert labels[0].package == "pillow"  # PEP 503, as the dataset names packages
+    assert bench.load_labels(tmp_path / "none.yaml") is None
+    (tmp_path / "bad.yaml").write_text("labels: [1]\n", encoding="utf-8")
+    with pytest.raises(IngestError):
+        bench.load_labels(tmp_path / "bad.yaml")
+
+
+def test_clears_and_alerts_are_read_against_the_labels(tmp_path: Path) -> None:
+    labels = bench.load_labels(
+        _labels_file(
+            tmp_path,
+            [
+                _row("GHSA-ok", "not-reachable"),
+                _row("GHSA-bad", "reachable"),
+                _row("GHSA-idle", "unknown"),
+                _row("CVE-GHSA-open", "not-reachable"),  # matched through the alert's alias
+                _row("GHSA-alarm", "not-reachable"),
+                _row("GHSA-unseen", "reachable", package="urllib3"),
+                _row("GHSA-quiet", "not-reachable", package="certifi"),
+                _row("GHSA-pkg", "reachable", package="pip", scope="none"),
+            ],
+        )
+    )
+    assert labels is not None
+    findings = (
+        _cleared("GHSA-ok", "PIL.ImageMath"),
+        _cleared("GHSA-bad", "PIL.GifImagePlugin"),
+        _cleared("GHSA-idle", "PIL.TarIO"),
+        _cleared("GHSA-nolabel", "PIL.FontFile"),
+        finding("GHSA-open"),
+        finding("GHSA-alarm", verdict=Verdict.AFFECTED),
+    )
+    check = bench.check_labels(findings, labels)
+    assert [f.advisory.id for f in check.agree] == ["GHSA-ok"]
+    assert [f.advisory.id for f in check.wrong] == ["GHSA-bad"]
+    assert [f.advisory.id for f in check.undecided] == ["GHSA-idle", "GHSA-nolabel"]
+    assert check.open_not_reachable == 1
+    assert [f.advisory.id for f in check.affected_not_reachable] == ["GHSA-alarm"]
+    # scope none is out of scope, whatever its label
+    assert [label.advisory for label in check.not_raised] == ["GHSA-unseen", "GHSA-quiet"]
+    assert [label.advisory for label in check.missed_reachable] == ["GHSA-unseen"]
+
+
+def test_an_alert_matching_several_labels_is_read_cautiously(tmp_path: Path) -> None:
+    # the dataset keeps two records apart that the scan's advisory joins through an alias
+    labels = bench.load_labels(
+        _labels_file(
+            tmp_path,
+            [
+                _row("GHSA-ok", "not-reachable"),
+                _row("PYSEC-1", "reachable", aliases=("CVE-GHSA-ok",)),
+            ],
+        )
+    )
+    assert labels is not None
+    check = bench.check_labels((_cleared("GHSA-ok", "PIL.ImageMath"),), labels)
+    assert [f.advisory.id for f in check.wrong] == ["GHSA-ok"]
+    assert check.not_raised == ()  # both labels were raised by the one alert
+
+
+def test_a_clear_labelled_reachable_makes_the_run_unsound(tmp_path: Path) -> None:
+    project = bench.BenchProject("shop", "https://github.com/o/shop", "a" * 40, "tuning", "hand")
+    findings = (_cleared("GHSA-ok", "PIL.ImageMath"), _cleared("GHSA-bad", "PIL.GifImagePlugin"))
+    run = (_observation(("PIL",)),)
+    unlabelled = bench.score(
+        "tuning", [bench.score_project(project, ScanRecord(findings=findings), run)]
+    )
+    assert unlabelled.sound
+    assert "## Labels" not in bench.render_markdown(unlabelled)
+    assert bench.to_json(unlabelled)["projects"][0]["labels"] is None
+
+    labels = bench.load_labels(
+        _labels_file(
+            tmp_path,
+            [
+                _row("GHSA-ok", "not-reachable"),
+                _row("GHSA-bad", "reachable"),
+                _row("GHSA-unseen", "reachable", package="urllib3"),
+            ],
+        )
+    )
+    result = bench.score(
+        "tuning", [bench.score_project(project, ScanRecord(findings=findings), run, labels)]
+    )
+    assert not result.sound
+    assert result.group_bound is None
+    assert result.clear_bound is None
+    text = bench.render_markdown(result)
+    assert "| Clears on an advisory labelled reachable (shop) | 1 |" in text
+    assert "| Advisories labelled reachable that no alert raised (shop) | 1 |" in text
+    assert "| shop | 3 | 1 | 1 | 0 | 0 | 0 | 1 | 1 |" in text
+    assert "- shop: GHSA-bad in pillow 4.3.0" in text
+    assert "- shop: urllib3 (GHSA-unseen)" in text
+    data = bench.to_json(result)
+    assert data["labelled_reachable_clears"] == ["shop:GHSA-bad"]
+    assert data["missed_reachable"] == ["shop:GHSA-unseen:urllib3"]
+    assert data["projects"][0]["labels"]["clears_not_reachable"] == ["GHSA-ok"]

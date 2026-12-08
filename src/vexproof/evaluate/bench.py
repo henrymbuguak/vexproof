@@ -11,11 +11,17 @@ a closure error is a missing rule for how one module loads, and every clear rest
 module fails with it. A module-level clear is decided by every module its fix changes; a
 package-level clear (the package is never imported) by every module of the package, so it joins
 any group of the same package version.
+
+Where the dataset has advisory labels (`labels/<name>.yaml`, each confirmed by a second method),
+they are a second, independent check. A clear on an advisory labelled reachable is a wrong
+clear, as a contradicted one is. A reachable label with no alert at all is a vulnerability the
+scan never raised, which no false-clear figure can show.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -153,6 +159,124 @@ def group_clears(clears: Iterable[Clear]) -> tuple[tuple[Clear, ...], ...]:
     )
 
 
+@dataclass(frozen=True)
+class Label:
+    """One advisory label from the dataset (its labels/README.md), as bench uses it."""
+
+    advisory: str
+    ids: frozenset[str]  # the advisory and its aliases
+    package: str  # PEP 503 name
+    value: str  # reachable | not-reachable | unknown
+    scope: str  # function | module | none
+
+
+def _pep503(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def load_labels(path: Path) -> tuple[Label, ...] | None:
+    """A project's labels file, or None if it has none. A label with no second method is not
+    used, as the dataset's labels/README.md says."""
+    if not path.is_file():
+        return None
+    try:
+        rows = yaml.safe_load(path.read_text(encoding="utf-8"))["labels"]
+        labels = []
+        for row in rows:
+            second = row.get("second_method") or {}
+            if not (second.get("method") and second.get("result")):
+                continue
+            labels.append(
+                Label(
+                    advisory=row["advisory"],
+                    ids=frozenset({row["advisory"], *(row.get("aliases") or ())}),
+                    package=_pep503(row["package"]),
+                    value=row["label"],
+                    scope=(row.get("vulnerable") or {}).get("scope") or "function",
+                )
+            )
+        return tuple(labels)
+    except (OSError, yaml.YAMLError, KeyError, TypeError, AttributeError) as exc:
+        raise IngestError(f"not a labels file at {path}: {exc}") from exc
+
+
+def _finding_keys(finding: Finding) -> set[tuple[str, str]]:
+    name = _pep503(finding.package.name)
+    return {(i, name) for i in (finding.advisory.id, *finding.advisory.aliases)}
+
+
+@dataclass(frozen=True)
+class LabelCheck:
+    """A project's scan read against its labels."""
+
+    used: int  # labels with a second method
+    agree: tuple[Finding, ...]  # clears on an advisory labelled not-reachable
+    wrong: tuple[Finding, ...]  # clears on an advisory labelled reachable
+    undecided: tuple[Finding, ...]  # clears labelled unknown, or not labelled
+    open_not_reachable: int  # open alerts labelled not-reachable: clears still to be had
+    affected_not_reachable: tuple[Finding, ...]  # reported reachable, labelled not-reachable
+    not_raised: tuple[Label, ...]  # labels in scope that match no alert of the scan
+
+    @property
+    def missed_reachable(self) -> tuple[Label, ...]:
+        """Reachable advisories the scan never raised: unseen, not cleared."""
+        return tuple(label for label in self.not_raised if label.value == "reachable")
+
+
+def _value(matched: Sequence[Label]) -> str | None:
+    """What the labels matching one alert say, read cautiously when several match (records
+    the dataset keeps apart that the scan's advisory joins): reachable if any says so,
+    not-reachable only if all do."""
+    values = {label.value for label in matched}
+    if "reachable" in values:
+        return "reachable"
+    return "not-reachable" if values == {"not-reachable"} else (None if not values else "unknown")
+
+
+def check_labels(findings: Sequence[Finding], labels: Sequence[Label]) -> LabelCheck:
+    index: dict[tuple[str, str], list[Label]] = {}
+    for label in labels:
+        for i in label.ids:
+            index.setdefault((i, label.package), []).append(label)
+    agree: list[Finding] = []
+    wrong: list[Finding] = []
+    undecided: list[Finding] = []
+    open_not_reachable = 0
+    affected_not_reachable: list[Finding] = []
+    raised: set[str] = set()
+    for f in findings:
+        matched = {
+            f"{lb.advisory}:{lb.package}": lb for k in _finding_keys(f) for lb in index.get(k, ())
+        }
+        raised.update(matched)
+        value = _value(list(matched.values()))
+        if f.verdict is Verdict.NOT_AFFECTED:
+            if value == "not-reachable":
+                agree.append(f)
+            elif value == "reachable":
+                wrong.append(f)
+            else:
+                undecided.append(f)
+        elif f.verdict is None and value == "not-reachable":
+            open_not_reachable += 1
+        elif f.verdict is Verdict.AFFECTED and value == "not-reachable":
+            affected_not_reachable.append(f)
+    not_raised = tuple(
+        label
+        for label in labels
+        if label.scope != "none" and f"{label.advisory}:{label.package}" not in raised
+    )
+    return LabelCheck(
+        len(labels),
+        tuple(agree),
+        tuple(wrong),
+        tuple(undecided),
+        open_not_reachable,
+        tuple(affected_not_reachable),
+        not_raised,
+    )
+
+
 def upper_bound(trials: int) -> float:
     """Exact one-sided 95% upper bound on a rate with no failures in `trials` trials."""
     return 1.0 if trials <= 0 else 1 - 0.05 ** (1 / trials)
@@ -165,6 +289,7 @@ class ProjectResult:
     clears: tuple[Clear, ...]
     coverage: Mapping[str, Mapping[str, Any]]  # per run kind: the harness's coverage figures
     unchecked: tuple[Finding, ...] = ()  # clears with no run to check them against
+    labels: LabelCheck | None = None  # None: the dataset has no labels for this project
 
 
 @dataclass(frozen=True)
@@ -200,24 +325,45 @@ class BenchResult:
         return sum(len(p.evaluation.closure.missed) for p in self.projects if p.evaluation.closure)
 
     @property
+    def labelled(self) -> tuple[tuple[str, LabelCheck], ...]:
+        """The projects that have labels, with what their labels say."""
+        return tuple((p.project.name, p.labels) for p in self.projects if p.labels is not None)
+
+    @property
+    def labelled_reachable(self) -> tuple[tuple[str, Finding], ...]:
+        """Clears on an advisory labelled reachable: wrong clears, as contradicted ones are."""
+        return tuple((name, f) for name, check in self.labelled for f in check.wrong)
+
+    @property
+    def missed_reachable(self) -> tuple[tuple[str, Label], ...]:
+        """Advisories labelled reachable that the scan never raised."""
+        return tuple((name, lb) for name, check in self.labelled for lb in check.missed_reachable)
+
+    @property
     def sound(self) -> bool:
-        return not self.contradicted and not self.closure_missed
+        return not self.contradicted and not self.closure_missed and not self.labelled_reachable
 
     @property
     def clear_bound(self) -> float | None:
-        return upper_bound(len(self.clears)) if not self.contradicted else None
+        wrong = self.contradicted or self.labelled_reachable
+        return upper_bound(len(self.clears)) if not wrong else None
 
     @property
     def group_bound(self) -> float | None:
-        return upper_bound(len(self.groups)) if not self.contradicted else None
+        wrong = self.contradicted or self.labelled_reachable
+        return upper_bound(len(self.groups)) if not wrong else None
 
 
 def score_project(
-    project: BenchProject, record: ScanRecord, runs: Sequence[Observation]
+    project: BenchProject,
+    record: ScanRecord,
+    runs: Sequence[Observation],
+    labels: Sequence[Label] | None = None,
 ) -> ProjectResult:
     cleared = tuple(f for f in record.findings if f.verdict is Verdict.NOT_AFFECTED)
+    checked = None if labels is None else check_labels(record.findings, labels)
     if not runs:
-        return ProjectResult(project, evaluate(record, _NO_RUN), (), {}, cleared)
+        return ProjectResult(project, evaluate(record, _NO_RUN), (), {}, cleared, checked)
     observation = merge(runs)
     clears = tuple(check_clear(project.name, f, observation) for f in cleared)
     coverage = {
@@ -225,7 +371,7 @@ def score_project(
         for r in runs
         if r.coverage
     }
-    return ProjectResult(project, evaluate(record, observation), clears, coverage)
+    return ProjectResult(project, evaluate(record, observation), clears, coverage, (), checked)
 
 
 def score(
@@ -243,6 +389,62 @@ def _coverage(cov: Mapping[str, Any] | None, done: str, total: str) -> str:
     if not cov or not cov.get(total):
         return "-"
     return f"{cov.get(done)}/{cov.get(total)}"
+
+
+def _label_rows(result: BenchResult) -> list[str]:
+    if not result.labelled:
+        return []
+    names = ", ".join(name for name, _ in result.labelled)
+    return [
+        f"| Clears on an advisory labelled reachable ({names}) "
+        f"| {len(result.labelled_reachable)} |",
+        f"| Advisories labelled reachable that no alert raised ({names}) "
+        f"| {len(result.missed_reachable)} |",
+    ]
+
+
+def _label_section(result: BenchResult) -> list[str]:
+    """Each labelled project's scan read against its labels, and what they found."""
+    if not result.labelled:
+        return []
+    lines = [
+        "",
+        "## Labels",
+        "",
+        "The dataset's advisory labels, each confirmed by a second method, read against the"
+        " scan. A clear on an advisory labelled reachable is a wrong clear. An advisory"
+        " labelled reachable that no alert raised was never seen, so no false-clear figure"
+        " shows it.",
+        "",
+        "| Project | Labels | Clears, labelled not-reachable | Clears, labelled reachable "
+        "| Clears, unknown or unlabelled | Open, labelled not-reachable "
+        "| Reported reachable, labelled not-reachable | Labelled, never raised "
+        "| Labelled reachable, never raised |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for name, check in result.labelled:
+        lines.append(
+            f"| {name} | {check.used} | {len(check.agree)} | {len(check.wrong)} "
+            f"| {len(check.undecided)} | {check.open_not_reachable} "
+            f"| {len(check.affected_not_reachable)} | {len(check.not_raised)} "
+            f"| {len(check.missed_reachable)} |"
+        )
+    if result.labelled_reachable:
+        lines += ["", "Clears on an advisory labelled reachable:", ""]
+        lines += [
+            f"- {name}: {f.advisory.id} in {f.package.name} {f.package.version}"
+            for name, f in result.labelled_reachable
+        ]
+    if result.missed_reachable:
+        lines += ["", "Advisories labelled reachable that no alert raised:", ""]
+        by_package: dict[tuple[str, str], list[str]] = {}
+        for name, label in result.missed_reachable:
+            by_package.setdefault((name, label.package), []).append(label.advisory)
+        lines += [
+            f"- {name}: {package} ({', '.join(sorted(ids))})"
+            for (name, package), ids in sorted(by_package.items())
+        ]
+    return lines
 
 
 def render_markdown(result: BenchResult) -> str:
@@ -271,6 +473,7 @@ def render_markdown(result: BenchResult) -> str:
         + (f" ({', '.join(result.unchecked_projects)})" if result.unchecked else "")
         + " |",
         f"| Loaded modules missing from a closure | {result.closure_missed} |",
+        *_label_rows(result),
         f"| Upper bound per group (headline) | {_pct(result.group_bound)} |",
         f"| Upper bound per clear | {_pct(result.clear_bound)} |",
         "",
@@ -308,6 +511,7 @@ def render_markdown(result: BenchResult) -> str:
                 f"- {c.project}: {c.finding.advisory.id} in {c.finding.package.name} "
                 f"{c.finding.package.version} ({c.kind}-level): loaded {', '.join(c.loaded[:5])}"
             )
+    lines += _label_section(result)
     lines += [
         "",
         "## Groups",
@@ -338,6 +542,10 @@ def to_json(result: BenchResult) -> dict[str, Any]:
         "contradicted_groups": result.contradicted_groups,
         "unchecked_clears": len(result.unchecked),
         "closure_missed": result.closure_missed,
+        "labelled_reachable_clears": [f"{n}:{f.advisory.id}" for n, f in result.labelled_reachable],
+        "missed_reachable": [
+            f"{n}:{lb.advisory}:{lb.package}" for n, lb in result.missed_reachable
+        ],
         "group_upper_bound": result.group_bound,
         "clear_upper_bound": result.clear_bound,
         "projects": [
@@ -354,6 +562,7 @@ def to_json(result: BenchResult) -> dict[str, Any]:
                 "reachable": len(p.evaluation.paths),
                 "reachable_confirmed": len(p.evaluation.confirmed),
                 "coverage": p.coverage,
+                "labels": None if p.labels is None else _label_json(p.labels),
             }
             for p in result.projects
         ],
@@ -367,4 +576,17 @@ def to_json(result: BenchResult) -> dict[str, Any]:
             }
             for g in result.groups
         ],
+    }
+
+
+def _label_json(check: LabelCheck) -> dict[str, Any]:
+    return {
+        "used": check.used,
+        "clears_not_reachable": [f.advisory.id for f in check.agree],
+        "clears_reachable": [f.advisory.id for f in check.wrong],
+        "clears_undecided": [f.advisory.id for f in check.undecided],
+        "open_not_reachable": check.open_not_reachable,
+        "reported_reachable_not_reachable": [f.advisory.id for f in check.affected_not_reachable],
+        "never_raised": [f"{lb.advisory}:{lb.package}" for lb in check.not_raised],
+        "reachable_never_raised": [f"{lb.advisory}:{lb.package}" for lb in check.missed_reachable],
     }
