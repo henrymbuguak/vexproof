@@ -57,7 +57,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | --- | --- |
 | 0: Claude as a second model | **Released as [`v0.2.0`](CHANGELOG.md)** (19 November). Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5 matched every hand-checked pick (13 of 13 on the shop, 9 of 9 on justdjango for Haiku), and no clear was contradicted at run time |
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
-| 1: Public benchmark | **In progress.** 42 projects pinned in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench) (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and `vexproof bench`. Labels are next |
+| 1: Public benchmark | **In progress.** 42 projects pinned in [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench) (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, 357 advisory labels on three tuning projects, each confirmed by a second method, and `vexproof bench`, which reads them. The dataset's first release is next |
 | 2: Agent loop with cached tool calls | Planned |
 | 3: MCP server and Claude Code integration | Planned |
 | 4: Prompt-injection test suite | Planned |
@@ -71,7 +71,9 @@ independent groups ([eval/results/phase1-baseline-tuning.md](eval/results/phase1
 The figure quoted until 1 December, 30 groups and 9.5%, held one wrong clear (a gunicorn advisory
 on a project gunicorn serves), which the benchmark found once it ran each project's real server
 (ADR 0023). The 3 groups from hand-picked projects nobody tuned on (63.2%) were never checked
-against a run and are replaced at release. The benchmark's headline will be the
+against a run and are replaced at release. The dataset's advisory labels agree with every
+clear on the three labelled projects, and they show a gap: on healthchecks, 9 reachable
+advisories in packages installed beside the pinned requirements are never raised. The benchmark's headline will be the
 held-out figure from projects chosen by a fixed rule, published unchanged at `v1.0.0`; below 2%
 needs about 150 held-out groups. The pinned projects, the selection rule and the held-out
 protocol are in the benchmark dataset,

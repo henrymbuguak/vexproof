@@ -656,6 +656,10 @@ def bench_command(
         Path | None,
         typer.Option(help="OSV snapshot pin file (default: DATASET/labels/osv-snapshot.yaml)"),
     ] = None,
+    labels: Annotated[
+        Path | None,
+        typer.Option(help="Folder of <project>.yaml advisory labels (default: DATASET/labels)"),
+    ] = None,
     live_osv: Annotated[
         bool, typer.Option(help="Use today's OSV API instead of a snapshot (not reproducible)")
     ] = False,
@@ -665,6 +669,8 @@ def bench_command(
     """Scan the dataset's projects and score every clear against the harness's observations.
 
     Advisories come from the dataset's pinned OSV snapshot, so a result can be reproduced later.
+    Where the dataset has advisory labels for a project, every clear and alert is read against
+    them too.
     """
     if role not in {"tuning", "held-out"}:
         raise typer.BadParameter("role is tuning or held-out")
@@ -690,11 +696,13 @@ def bench_command(
         folder = observations or dataset / "observations"
         if not folder.is_dir():
             raise IngestError(f"no observation folder at {folder}")
+        label_folder = labels or dataset / "labels"
         results = []
         for project in projects:
             runs = bench.load_runs(folder / project.name)
             scan = _bench_scan(settings, project, scans, advisories, model=model, rescan=rescan)
-            results.append(bench.score_project(project, load_record(scan), runs))
+            found = bench.load_labels(label_folder / f"{project.name}.yaml")
+            results.append(bench.score_project(project, load_record(scan), runs, found))
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     except VexproofError as exc:
@@ -784,6 +792,22 @@ def _render_bench(result: bench.BenchResult) -> None:
         console.print(
             f"[red]contradicted[/red] {escape(clear.project)} {escape(clear.finding.advisory.id)}"
             f" ({clear.kind}-level): {escape(', '.join(clear.loaded[:3]))}"
+        )
+    for name, finding in result.labelled_reachable:
+        console.print(
+            f"[red]labelled reachable[/red] {escape(name)} {escape(finding.advisory.id)}"
+            f" in {escape(finding.package.name)}: a cleared advisory the labels say is reached"
+        )
+    if result.labelled:
+        agree = sum(len(check.agree) for _, check in result.labelled)
+        cleared = sum(
+            len(check.agree) + len(check.wrong) + len(check.undecided)
+            for _, check in result.labelled
+        )
+        console.print(
+            f"labels ({len(result.labelled)} projects): {agree} of {cleared} clears labelled"
+            f" not-reachable, {len(result.labelled_reachable)} labelled reachable;"
+            f" {len(result.missed_reachable)} reachable advisories no alert raised"
         )
     bound = result.group_bound
     console.print(

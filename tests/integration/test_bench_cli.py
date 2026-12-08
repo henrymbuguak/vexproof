@@ -144,3 +144,37 @@ def test_a_project_without_observations_is_unchecked(tmp_path: Path) -> None:
     text = " ".join(result.output.split())
     assert "3 clears with no run-time check, not counted in the bounds (shop" in text
     assert "0 clears in 0 independent groups" in text
+
+
+def test_bench_reads_the_dataset_labels(tmp_path: Path) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    (dataset / "labels" / "shop.yaml").write_text(
+        "project: shop\nlabels:\n"
+        "  - {advisory: GHSA-ok, package: pillow, label: not-reachable,"
+        " second_method: {method: second-reader, result: agrees}}\n"
+        "  - {advisory: GHSA-bad, package: pillow, label: reachable,"
+        " second_method: {method: second-reader, result: agrees}}\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "bench.md"
+    result = CliRunner().invoke(
+        cli.app,
+        ["bench", str(dataset), "--scans", str(scans), "--markdown", str(out)],
+        terminal_width=200,
+    )
+    # GHSA-bad is cleared, and its label says it is reached
+    assert result.exit_code == 1, result.output
+    text = " ".join(result.output.split())
+    assert "labelled reachable shop GHSA-bad in pillow" in text
+    assert "labels (1 projects): 1 of 3 clears labelled not-reachable, 1 labelled reachable" in text
+    assert "## Labels" in out.read_text()
+    # another folder, as a held-out release passes the sealed labels
+    elsewhere = tmp_path / "sealed"
+    elsewhere.mkdir()
+    again = CliRunner().invoke(
+        cli.app,
+        ["bench", str(dataset), "--scans", str(scans), "--labels", str(elsewhere)],
+        terminal_width=200,
+    )
+    assert again.exit_code == 0, again.output
+    assert "labels (" not in again.output

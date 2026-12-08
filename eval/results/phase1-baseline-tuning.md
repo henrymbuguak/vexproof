@@ -1,4 +1,4 @@
-# Phase 1 baseline: tuning set (1 December 2026, restated 2 December)
+# Phase 1 baseline: tuning set (1 December 2026, restated 2 and 9 December)
 
 `vexproof bench` on the six tuning projects of
 [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), without the
@@ -48,6 +48,40 @@ GitHub advisory it aliases, start at 2021.5.30. The snapshot follows the PyPI ra
 was open, so no clear depends on it. babybuddy's workload lines are from the dataset's fixed
 clock (its #12). The pin is the dataset's #13.
 
+## Restated 9 December: new workloads, and the labels
+
+Rerun from `develop` with this change, against the dataset at `3ab724f`. Three things changed in
+the dataset since 2 December:
+
+- **Workloads.** justdjango's now pays through Stripe (requests and urllib3, failing at connect
+  with the network off), opens the debug toolbar's SQL view, submits an e-mail address with an IP
+  literal and fetches an uploaded file (dataset #39). healthchecks' runs its real uWSGI server, as
+  its Dockerfile does, on PostgreSQL (#40, #41). Every workload now records the app's start-up
+  apart from its test data (#35).
+- **Labels.** shop, justdjango and healthchecks have advisory labels: 357 in all, 297 of them
+  reachable or not-reachable (dataset #38, #39, #42). They were written by Curation, which never
+  sees vexproof, and each is confirmed by a second reader that was not shown the first label.
+  Second methods that run something (a request, or the fix's own test) are planned for every
+  reachable and native-code label before the release.
+- **`vexproof bench` reads them.** A clear on an advisory labelled reachable fails the run, as a
+  contradicted one does, and advisories labelled reachable that no alert raised are listed.
+
+The clears, groups and bounds are unchanged: 37 clears in 24 groups, none contradicted, 11.7%.
+Workload coverage rose for justdjango (312 to 343 lines) and healthchecks (3,139 to 3,217).
+
+What the labels add:
+
+- **All 35 clears on the three labelled projects are on advisories labelled not-reachable.** None
+  is on one labelled reachable. This is a second check, by a different method than the runs.
+- **156 open alerts are labelled not-reachable** (63 on shop, 77 on justdjango, 16 on
+  healthchecks): the clears a better pipeline could still make, now measurable.
+- **9 reachable advisories were never raised.** On healthchecks, vexproof reads only the 9
+  packages its `requirements.txt` pins, not the packages installed beside them, so it raises no
+  alert for certifi (3 advisories), idna (2) or urllib3 (4), all labelled reachable. In all, 40
+  labelled advisories on healthchecks and 1 on justdjango (certifi) have no alert. This is not a
+  false clear, since nothing was cleared, but those vulnerabilities go unseen, and no false-clear
+  figure can show it.
+
 ## Results
 
 All figures are for **tuning** projects (rules were written against them). Bounds are approximate 95% upper bounds on the false-clear rate, assuming independent units; the per-group bound is the headline (ADR 0019).
@@ -60,7 +94,10 @@ All figures are for **tuning** projects (rules were written against them). Bound
 | Clears | 37 (35 module-level, 2 package-level) |
 | Independent groups | 24 |
 | Clears contradicted by a production-shaped run | 0 (in 0 group(s)) |
+| Clears with no run-time check (not in the bounds) | 0 |
 | Loaded modules missing from a closure | 0 |
+| Clears on an advisory labelled reachable (shop, justdjango, healthchecks) | 0 |
+| Advisories labelled reachable that no alert raised (shop, justdjango, healthchecks) | 9 |
 | Upper bound per group (headline) | 11.7% |
 | Upper bound per clear | 7.8% |
 
@@ -69,11 +106,27 @@ A clear counts as not contradicted, not as proven: code no run exercised goes un
 | Project | Selection | Alerts | Open | Clears | Groups touched | Contradicted | Missing from closure | Reachable, function ran | Sweep modules | Workload modules | Workload lines |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | shop | hand | 96 | 82 | 14 | 9 | 0 | 0 | 0/0 | 27/27 | 25/27 | 152/317 |
-| justdjango | hand | 139 | 122 | 17 | 11 | 0 | 0 | 0/0 | 22/22 | 17/22 | 312/919 |
-| healthchecks | hand | 40 | 36 | 4 | 2 | 0 | 0 | 0/0 | 193/193 | 185/193 | 3139/7710 |
+| justdjango | hand | 139 | 122 | 17 | 11 | 0 | 0 | 0/0 | 22/22 | 17/22 | 343/919 |
+| healthchecks | hand | 40 | 36 | 4 | 2 | 0 | 0 | 0/0 | 193/193 | 185/193 | 3217/7710 |
 | babybuddy | hand | 126 | 126 | 0 | 0 | 0 | 0 | 0/0 | 98/99 | 90/99 | 2219/3892 |
 | djangogirls | hand | 114 | 112 | 2 | 2 | 0 | 0 | 0/0 | 133/133 | 107/133 | 1036/4374 |
 | netbox | hand | 110 | 110 | 0 | 0 | 0 | 0 | 0/0 | 589/589 | 576/589 | 11975/37728 |
+
+## Labels
+
+The dataset's advisory labels, each confirmed by a second method, read against the scan. A clear on an advisory labelled reachable is a wrong clear. An advisory labelled reachable that no alert raised was never seen, so no false-clear figure shows it.
+
+| Project | Labels | Clears, labelled not-reachable | Clears, labelled reachable | Clears, unknown or unlabelled | Open, labelled not-reachable | Reported reachable, labelled not-reachable | Labelled, never raised | Labelled reachable, never raised |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| shop | 110 | 14 | 0 | 0 | 63 | 0 | 0 | 0 |
+| justdjango | 154 | 17 | 0 | 0 | 77 | 0 | 1 | 0 |
+| healthchecks | 93 | 4 | 0 | 0 | 16 | 0 | 40 | 9 |
+
+Advisories labelled reachable that no alert raised:
+
+- healthchecks: certifi (GHSA-43fp-rhv2-5gv8, GHSA-6q48-6c7w-9gw2, GHSA-xqr8-7jwr-rhp7)
+- healthchecks: idna (GHSA-65pc-fj4g-8rjx, GHSA-jjg7-2v4v-x38h)
+- healthchecks: urllib3 (GHSA-2xpw-w6gg-jr37, GHSA-g4mx-q9vg-27p4, GHSA-pq67-6m6q-mj2v, GHSA-qccp-gfcp-xxvc)
 
 ## Groups
 
