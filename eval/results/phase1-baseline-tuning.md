@@ -1,4 +1,4 @@
-# Phase 1 baseline: tuning set (1 December 2026, restated 2 and 9 December)
+# Phase 1 baseline: tuning set (1 December 2026, restated 2, 9 and 12 December)
 
 `vexproof bench` on the six tuning projects of
 [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), without the
@@ -82,6 +82,37 @@ What the labels add:
   false clear, since nothing was cleared, but those vulnerabilities go unseen, and no false-clear
   figure can show it.
 
+## Restated 12 December: labels on all six projects
+
+Rerun from `develop` at `16abf62` against the dataset at `56ccd9e`. Two things changed in the
+dataset since 9 December:
+
+- **Labels on all six projects.** babybuddy (140), netbox (154) and djangogirls (161) are labelled
+  too (dataset #46, #48, #49), so 812 labels in all: 242 reachable, 447 not-reachable, 123
+  unknown. As before, Curation wrote them without seeing vexproof, and a second reader who was not
+  shown the first label confirmed each one.
+- **Run checks.** Every reachable and native-code label, and a seeded random sample of at least
+  10% of the rest, was also confirmed by running something: 421 run checks on the six projects
+  (dataset #45 added probes; #50 to #54 and #56 ran them). Two labels on djangogirls became
+  unknown because the run disagreed. djangogirls' workload now also uploads coach and sponsor
+  pictures in every image format (#47), so its workload lines rose from 1,036 to 1,087.
+
+The clears, groups and bounds are unchanged: 37 clears in 24 groups, none contradicted, 11.7%.
+
+What the six projects' labels add:
+
+- **All 37 clears are on advisories labelled not-reachable.** The two djangogirls clears
+  (package-level, pytest and vcrpy) are now checked too. None is on an advisory labelled
+  reachable.
+- **351 open alerts are labelled not-reachable**, up from 156: 75 on babybuddy, 51 on djangogirls
+  and 69 on netbox join the three earlier projects.
+- **35 reachable advisories were never raised**, up from 9: 9 on healthchecks, 10 on djangogirls
+  and 16 on netbox. All are in packages the projects install but do not pin: certifi, idna and
+  urllib3 on all three, and requests on netbox. In all, 103 labelled advisories have no alert.
+  This is the gap ADR 0024 (the inventory is the installed set) closes. It isn't a false clear,
+  because nothing was cleared, but those vulnerabilities go unseen, and no false-clear figure can
+  show it.
+
 ## Results
 
 All figures are for **tuning** projects (rules were written against them). Bounds are approximate 95% upper bounds on the false-clear rate, assuming independent units; the per-group bound is the headline (ADR 0019).
@@ -96,8 +127,8 @@ All figures are for **tuning** projects (rules were written against them). Bound
 | Clears contradicted by a production-shaped run | 0 (in 0 group(s)) |
 | Clears with no run-time check (not in the bounds) | 0 |
 | Loaded modules missing from a closure | 0 |
-| Clears on an advisory labelled reachable (shop, justdjango, healthchecks) | 0 |
-| Advisories labelled reachable that no alert raised (shop, justdjango, healthchecks) | 9 |
+| Clears on an advisory labelled reachable (shop, justdjango, healthchecks, babybuddy, djangogirls, netbox) | 0 |
+| Advisories labelled reachable that no alert raised (shop, justdjango, healthchecks, babybuddy, djangogirls, netbox) | 35 |
 | Upper bound per group (headline) | 11.7% |
 | Upper bound per clear | 7.8% |
 
@@ -109,7 +140,7 @@ A clear counts as not contradicted, not as proven: code no run exercised goes un
 | justdjango | hand | 139 | 122 | 17 | 11 | 0 | 0 | 0/0 | 22/22 | 17/22 | 343/919 |
 | healthchecks | hand | 40 | 36 | 4 | 2 | 0 | 0 | 0/0 | 193/193 | 185/193 | 3217/7710 |
 | babybuddy | hand | 126 | 126 | 0 | 0 | 0 | 0 | 0/0 | 98/99 | 90/99 | 2219/3892 |
-| djangogirls | hand | 114 | 112 | 2 | 2 | 0 | 0 | 0/0 | 133/133 | 107/133 | 1036/4374 |
+| djangogirls | hand | 114 | 112 | 2 | 2 | 0 | 0 | 0/0 | 133/133 | 107/133 | 1087/4374 |
 | netbox | hand | 110 | 110 | 0 | 0 | 0 | 0 | 0/0 | 589/589 | 576/589 | 11975/37728 |
 
 ## Labels
@@ -121,12 +152,21 @@ The dataset's advisory labels, each confirmed by a second method, read against t
 | shop | 110 | 14 | 0 | 0 | 63 | 0 | 0 | 0 |
 | justdjango | 154 | 17 | 0 | 0 | 77 | 0 | 1 | 0 |
 | healthchecks | 93 | 4 | 0 | 0 | 16 | 0 | 40 | 9 |
+| babybuddy | 140 | 0 | 0 | 0 | 75 | 0 | 0 | 0 |
+| djangogirls | 161 | 2 | 0 | 0 | 51 | 0 | 32 | 10 |
+| netbox | 154 | 0 | 0 | 0 | 69 | 0 | 30 | 16 |
 
 Advisories labelled reachable that no alert raised:
 
+- djangogirls: certifi (GHSA-43fp-rhv2-5gv8, GHSA-6q48-6c7w-9gw2, GHSA-xqr8-7jwr-rhp7)
+- djangogirls: urllib3 (GHSA-2xpw-w6gg-jr37, GHSA-g4mx-q9vg-27p4, GHSA-gm62-xv2j-4w53, GHSA-pq67-6m6q-mj2v, GHSA-q2q7-5pp4-w6pg, GHSA-qccp-gfcp-xxvc, GHSA-vxq7-64xx-v4gw)
 - healthchecks: certifi (GHSA-43fp-rhv2-5gv8, GHSA-6q48-6c7w-9gw2, GHSA-xqr8-7jwr-rhp7)
 - healthchecks: idna (GHSA-65pc-fj4g-8rjx, GHSA-jjg7-2v4v-x38h)
 - healthchecks: urllib3 (GHSA-2xpw-w6gg-jr37, GHSA-g4mx-q9vg-27p4, GHSA-pq67-6m6q-mj2v, GHSA-qccp-gfcp-xxvc)
+- netbox: certifi (GHSA-248v-346w-9cwc, GHSA-43fp-rhv2-5gv8, GHSA-6q48-6c7w-9gw2, GHSA-xqr8-7jwr-rhp7)
+- netbox: idna (GHSA-65pc-fj4g-8rjx, GHSA-jjg7-2v4v-x38h)
+- netbox: requests (GHSA-9hjg-9r4m-mvj7, GHSA-9wx4-h78v-vm56, GHSA-gc5v-m9x4-r6x2, GHSA-j8r2-6x86-q33q)
+- netbox: urllib3 (GHSA-2xpw-w6gg-jr37, GHSA-g4mx-q9vg-27p4, GHSA-gm62-xv2j-4w53, GHSA-pq67-6m6q-mj2v, GHSA-qccp-gfcp-xxvc, GHSA-vxq7-64xx-v4gw)
 
 ## Groups
 

@@ -15,7 +15,10 @@ The benchmark's labels measured what that costs. healthchecks' `requirements.txt
 packages. 40 labelled advisories on healthchecks match no alert, and 9 of them are labelled
 reachable: urllib3 (4), certifi (3) and idna (2), all installed through requests. justdjango has
 one more (certifi). These vulnerabilities are not cleared, they are never shown, so no
-false-clear figure can reveal them. A user reads a short list and takes it as complete.
+false-clear figure can reveal them. A user reads a short list and takes it as complete. With
+labels on all six tuning projects (12 December, `eval/results/phase1-baseline-tuning.md`), 35
+advisories labelled reachable are never raised, on healthchecks (9), djangogirls (10) and netbox
+(16), all in certifi, idna, urllib3 and requests, which those projects install but do not pin.
 
 The same gap weakens clears. The closure (`static/closure.py`) runs over distributions whose
 source vexproof holds. A distribution outside the inventory has no source tree, so its imports
