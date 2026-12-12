@@ -71,9 +71,10 @@ independent groups ([eval/results/phase1-baseline-tuning.md](eval/results/phase1
 The figure quoted until 1 December, 30 groups and 9.5%, held one wrong clear (a gunicorn advisory
 on a project gunicorn serves), which the benchmark found once it ran each project's real server
 (ADR 0023). The 3 groups from hand-picked projects nobody tuned on (63.2%) were never checked
-against a run and are replaced at release. The dataset's advisory labels agree with every
-clear on the three labelled projects, and they show a gap: on healthchecks, 9 reachable
-advisories in packages installed beside the pinned requirements are never raised. The benchmark's headline will be the
+against a run and are replaced at release. The dataset's advisory labels, now on all six tuning
+projects and confirmed by a run for every reachable and native-code label, agree with every
+clear. They also show a gap: 35 reachable advisories in packages installed beside the pinned
+requirements (certifi, idna, urllib3 and requests) are never raised. The benchmark's headline will be the
 held-out figure from projects chosen by a fixed rule, published unchanged at `v1.0.0`; below 2%
 needs about 150 held-out groups. The pinned projects, the selection rule and the held-out
 protocol are in the benchmark dataset,
