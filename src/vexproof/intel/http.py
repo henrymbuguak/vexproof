@@ -20,7 +20,7 @@ HOUR = 3600.0
 DAY = 24 * HOUR
 
 
-def _retryable(exc: Exception) -> bool:
+def _retryable(exc: BaseException) -> bool:
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code in _RETRY_STATUSES
     return isinstance(exc, httpx.TransportError)
