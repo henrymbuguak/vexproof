@@ -59,3 +59,13 @@ picks the consistent 0.0.4. Deploy files add uWSGI (healthchecks) and pipenv and
   contradicted, but 11 clears no label confirms; worth labelling at the next curation pass.
 
 Of the 46 clears, 35 are labelled not-reachable, 7 unknown and 4 unlabelled.
+
+## Restated 16 December: a union over Pythons when none is stated
+
+Rerun against the dataset at `8fe9212` (the observation rerun and its header fix, #71 and #72).
+shop and justdjango state no Python, so each is now resolved for the last three CPython versions
+released by its commit's day, and the inventory is the union: 3.5 and 3.6 for shop (3.4 predates
+what the resolver supports), 3.7, 3.8 and 3.9 for justdjango. Both resolve on every version,
+with no version left out, and to the same packages as before, since all their requirements are
+exact pins. The result is unchanged: 46 clears in 26 groups (10.9%), none contradicted, every
+labelled-reachable advisory raised.

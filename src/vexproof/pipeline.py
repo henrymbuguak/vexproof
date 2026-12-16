@@ -126,16 +126,17 @@ def collect_inventory(
         return Inventory(merge(listed, read, direct))
     cutoff = commit_cutoff(repo)
     python = project_python(repo, cutoff)
-    resolved, blockers, unresolved, fallbacks = resolve_roots(
+    roots = resolve_roots(
         read, deploy_requirements(repo), index=index, python=python, cutoff=cutoff
     )
     return Inventory(
-        merge(listed, read, direct, resolved),
-        blockers=tuple(blockers),
-        python=f"{python.version} ({python.source})",
+        merge(listed, read, direct, roots.packages),
+        blockers=roots.blockers,
+        python=str(python),
         cutoff=cutoff.isoformat(),
-        unresolved=unresolved,
-        fallbacks=tuple(fallbacks),
+        unresolved=roots.unresolved,
+        fallbacks=roots.fallbacks,
+        notes=roots.notes,
     )
 
 

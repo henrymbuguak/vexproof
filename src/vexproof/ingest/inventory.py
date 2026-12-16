@@ -4,8 +4,9 @@ Syft and the exact pins of requirements files name what a project lists. pip ins
 the dependencies of what is listed, and whatever a deploy file installs by name. When an index
 is given, each requirements file that no other file includes is resolved, together with the
 deploy files' packages, to what pip would have installed at the end of the commit's day, for the
-Python the project states (`python.py`). Each root is resolved on its own, as `pip install -r`
-would be, so a development file that pins differently cannot break the production one.
+Python the project states, or each Python it could have run on (`python.py`). Each root is
+resolved on its own, as `pip install -r` would be, so a development file that pins differently
+cannot break the production one.
 
 If a root cannot be resolved, or a resolved package's dependencies cannot be read, the inventory
 is incomplete in a way nobody can see, and `blockers` says so: no clear may rest on the import
@@ -37,6 +38,7 @@ class Inventory:
     cutoff: str | None = None  # the end of the commit's day, ISO 8601
     unresolved: Mapping[str, str] = field(default_factory=dict)  # package -> why
     fallbacks: tuple[str, ...] = ()  # packages whose every file postdates the cutoff
+    notes: tuple[str, ...] = ()
 
 
 def merge(
@@ -67,6 +69,15 @@ def merge(
     return tuple(sorted(found.values(), key=lambda p: (p.name, p.version)))
 
 
+@dataclass(frozen=True, slots=True)
+class RootsResolved:
+    packages: frozenset[tuple[str, str]]  # (name, version)
+    blockers: tuple[str, ...]
+    unresolved: Mapping[str, str]  # package -> why its dependencies could not be read
+    fallbacks: tuple[str, ...]
+    notes: tuple[str, ...]  # versions of Python a root does not install on, so left out
+
+
 def resolve_roots(
     read: RequirementsRead,
     deploy: Mapping[str, list[str]],
@@ -74,8 +85,14 @@ def resolve_roots(
     index: Index,
     python: ProjectPython,
     cutoff: datetime,
-) -> tuple[set[tuple[str, str]], list[str], dict[str, str], list[str]]:
-    """(resolved (name, version)s, blockers, unresolved package -> reason, fallbacks)."""
+) -> RootsResolved:
+    """Every package pip would install for each root, on each of the project's Pythons.
+
+    When the project states its Python, a root that does not resolve blocks every clear. When
+    the Python is only inferred from the date, a version the root does not resolve on is one the
+    project cannot have run on, so it is left out (and noted); the root blocks only if it
+    resolves on none of them.
+    """
     extra = [r for reqs in deploy.values() for r in reqs]
     roots = dict(read.roots)
     if not roots and extra:
@@ -84,19 +101,31 @@ def resolve_roots(
     blockers: list[str] = []
     unresolved: dict[str, str] = {}
     fallbacks: list[str] = []
-    target = Target(python.version)
+    notes: list[str] = []
     for root, lines in sorted(roots.items()):
-        result = resolve([*lines, *extra], index=index, target=target, cutoff=cutoff)
-        if result.failure is not None:
+        failures: dict[str, str] = {}
+        for version in python.versions:
+            result = resolve([*lines, *extra], index=index, target=Target(version), cutoff=cutoff)
+            if result.failure is not None:
+                failures[str(version)] = result.failure
+                continue
+            resolved |= {(str(n), str(r.version)) for n, r in result.packages.items()}
+            for package, why in result.unresolved.items():
+                unresolved.setdefault(str(package), why)
+            fallbacks += [f for f in result.fallbacks if f not in fallbacks]
+        if not failures:
+            continue
+        if python.stated or len(failures) == len(python.versions):
+            why = "; ".join(f"Python {v}: {f}" for v, f in failures.items())
             blockers.append(
-                f"the packages {root} installs could not be resolved ({result.failure}), "
+                f"the packages {root} installs could not be resolved ({why}), "
                 "so the inventory may be missing some"
             )
-            continue
-        resolved |= {(str(n), str(r.version)) for n, r in result.packages.items()}
-        for package, why in result.unresolved.items():
-            unresolved.setdefault(str(package), why)
-        fallbacks += [f for f in result.fallbacks if f not in fallbacks]
+        else:
+            notes.append(
+                f"{root} does not resolve on Python {', '.join(failures)}, so the project "
+                "cannot have run there; left out"
+            )
     for name, reason in sorted(unresolved.items()):
         blockers.append(
             f"the dependencies of {name} could not be read ({reason}), so packages it "
@@ -107,8 +136,9 @@ def resolve_roots(
         roots=len(roots),
         packages=len(resolved),
         unresolved=len(unresolved),
-        python=str(python.version),
-        python_source=python.source,
+        python=str(python),
         cutoff=cutoff.isoformat(),
     )
-    return resolved, blockers, unresolved, fallbacks
+    return RootsResolved(
+        frozenset(resolved), tuple(blockers), unresolved, tuple(fallbacks), tuple(notes)
+    )
