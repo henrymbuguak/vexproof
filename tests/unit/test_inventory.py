@@ -20,7 +20,8 @@ from vexproof.static.closure import reachability
 from vexproof.static.project import ProjectScan
 
 CUTOFF = datetime(2021, 5, 26, 23, 59, 59, tzinfo=UTC)
-PY38 = ProjectPython(Version("3.8"), "test")
+PY38 = ProjectPython((Version("3.8"),), "runtime.txt")
+UNSTATED = ProjectPython((Version("3.7"), Version("3.8"), Version("3.9")), "commit date")
 
 
 def write(root: Path, files: dict[str, str]) -> Path:
@@ -44,7 +45,11 @@ def write(root: Path, files: dict[str, str]) -> Path:
             "3.9",
             "docker/Dockerfile",
         ),
-        ({"Dockerfile": "FROM python:3-alpine3.12\n", "setup.cfg": ""}, "3.10", "commit date"),
+        (
+            {"Dockerfile": "FROM python:3-alpine3.12\n", "setup.cfg": ""},
+            "3.8 3.9 3.10",
+            "commit date",
+        ),
         (
             {"setup.py": "setup(python_requires='>=3.6, <4')\n", "runtime.txt": "no version"},
             "3.6",
@@ -62,7 +67,7 @@ def write(root: Path, files: dict[str, str]) -> Path:
             "3.6",
             ".github/workflows/ci.yml",
         ),
-        ({}, "3.10", "commit date"),  # 3.10 was released 2021-10-04, before the cutoff below
+        ({}, "3.8 3.9 3.10", "commit date"),  # 3.10 was released 2021-10-04
     ],
 )
 def test_the_python_a_project_states(
@@ -70,12 +75,22 @@ def test_the_python_a_project_states(
 ) -> None:
     write(tmp_path, files)
     found = project_python(tmp_path, datetime(2022, 1, 1, tzinfo=UTC))
-    assert (found.version, found.source) == (Version(expected), source)
+    assert found.versions == tuple(Version(v) for v in expected.split())
+    assert found.source == source
 
 
-def test_without_a_stated_version_the_newest_release_by_the_commit_date(tmp_path: Path) -> None:
-    assert project_python(tmp_path, datetime(2017, 12, 30, tzinfo=UTC)).version == Version("3.6")
-    assert project_python(tmp_path, datetime(2010, 1, 1, tzinfo=UTC)).version == Version("3.5")
+def test_without_a_stated_version_the_last_three_releases_by_the_commit_date(
+    tmp_path: Path,
+) -> None:
+    def versions(day: datetime) -> list[str]:
+        return [str(v) for v in project_python(tmp_path, day).versions]
+
+    assert versions(datetime(2020, 12, 3, tzinfo=UTC)) == ["3.7", "3.8", "3.9"]
+    assert versions(datetime(2017, 12, 30, tzinfo=UTC)) == ["3.5", "3.6"]
+    assert versions(datetime(2010, 1, 1, tzinfo=UTC)) == ["3.5"]
+    assert str(project_python(tmp_path, datetime(2017, 12, 30, tzinfo=UTC))) == (
+        "3.5, 3.6 (commit date)"
+    )
 
 
 def test_the_cutoff_is_the_end_of_the_commits_day_in_utc(tmp_path: Path) -> None:
@@ -170,18 +185,18 @@ def _index() -> FakeIndex:
 def test_roots_and_deploy_installs_resolve_to_the_installed_set(tmp_path: Path) -> None:
     write(tmp_path, {"requirements.txt": "requests==2.25.1\n", "dev-requirements.txt": ""})
     read = read_requirements(tmp_path)
-    resolved, blockers, unresolved, _ = resolve_roots(
+    result = resolve_roots(
         read, {"Dockerfile": ["uwsgi"]}, index=_index(), python=PY38, cutoff=CUTOFF
     )
-    assert resolved == {
+    assert result.packages == {
         ("requests", "2.25.1"),
         ("urllib3", "1.26.4"),
         ("certifi", "2020.12.5"),
         ("uwsgi", "2.0.19.1"),
     }
-    assert blockers == []
-    assert unresolved == {}
-    packages = merge((), read, frozenset({"requests"}), resolved)
+    assert result.blockers == ()
+    assert result.unresolved == {}
+    packages = merge((), read, frozenset({"requests"}), result.packages)
     found = {p.name: (p.found, p.direct) for p in packages}
     assert found["requests"] == ("pinned", True)
     assert found["urllib3"] == ("resolved", False)
@@ -189,12 +204,12 @@ def test_roots_and_deploy_installs_resolve_to_the_installed_set(tmp_path: Path) 
 
 def test_a_root_that_cannot_be_resolved_blocks_clears(tmp_path: Path) -> None:
     write(tmp_path, {"requirements.txt": "requests==9.9\n"})
-    resolved, blockers, _, _ = resolve_roots(
+    result = resolve_roots(
         read_requirements(tmp_path), {}, index=_index(), python=PY38, cutoff=CUTOFF
     )
-    assert resolved == set()
-    assert len(blockers) == 1
-    assert "requirements.txt installs could not be resolved" in blockers[0]
+    assert result.packages == set()
+    assert len(result.blockers) == 1
+    assert "requirements.txt installs could not be resolved" in result.blockers[0]
 
 
 def test_a_package_whose_dependencies_cannot_be_read_blocks_clears(tmp_path: Path) -> None:
@@ -203,22 +218,78 @@ def test_a_package_whose_dependencies_cannot_be_read_blocks_clears(tmp_path: Pat
         "mystery", "1.0", Unreadable("setup.py install_requires cannot be read"), kind="sdist"
     )
     write(tmp_path, {"requirements.txt": "mystery\n"})
-    _, blockers, unresolved, _ = resolve_roots(
-        read_requirements(tmp_path), {}, index=index, python=PY38, cutoff=CUTOFF
-    )
-    assert unresolved == {"mystery": "mystery-1.0.tar.gz: setup.py install_requires cannot be read"}
-    assert "dependencies of mystery could not be read" in blockers[0]
+    result = resolve_roots(read_requirements(tmp_path), {}, index=index, python=PY38, cutoff=CUTOFF)
+    assert result.unresolved == {
+        "mystery": "mystery-1.0.tar.gz: setup.py install_requires cannot be read"
+    }
+    assert "dependencies of mystery could not be read" in result.blockers[0]
 
 
 def test_deploy_installs_alone_are_resolved(tmp_path: Path) -> None:
-    resolved, _, _, _ = resolve_roots(
+    result = resolve_roots(
         read_requirements(tmp_path),
         {"Dockerfile": ["uwsgi"]},
         index=_index(),
         python=PY38,
         cutoff=CUTOFF,
     )
-    assert resolved == {("uwsgi", "2.0.19.1")}
+    assert result.packages == {("uwsgi", "2.0.19.1")}
+
+
+def _versioned_index() -> FakeIndex:
+    index = _index()
+    index.add("backports-zoneinfo", "0.2.1")
+    index.add("modern", "1.0", requires_python=">=3.8")
+    return index
+
+
+def test_without_a_stated_python_the_inventory_is_the_union_over_versions(
+    tmp_path: Path,
+) -> None:
+    write(
+        tmp_path,
+        {"requirements.txt": 'requests==2.25.1\nbackports.zoneinfo; python_version < "3.9"\n'},
+    )
+    result = resolve_roots(
+        read_requirements(tmp_path), {}, index=_versioned_index(), python=UNSTATED, cutoff=CUTOFF
+    )
+    assert ("backports-zoneinfo", "0.2.1") in result.packages  # only on 3.7 and 3.8
+    assert ("requests", "2.25.1") in result.packages
+    assert result.blockers == ()
+    assert result.notes == ()
+
+
+def test_an_inferred_python_the_root_cannot_install_on_is_left_out(tmp_path: Path) -> None:
+    write(tmp_path, {"requirements.txt": "modern==1.0\n"})
+    result = resolve_roots(
+        read_requirements(tmp_path), {}, index=_versioned_index(), python=UNSTATED, cutoff=CUTOFF
+    )
+    assert result.packages == {("modern", "1.0")}
+    assert result.blockers == ()
+    assert result.notes == (
+        "requirements.txt does not resolve on Python 3.7, so the project cannot have run "
+        "there; left out",
+    )
+
+
+def test_a_root_no_inferred_python_installs_blocks_clears(tmp_path: Path) -> None:
+    write(tmp_path, {"requirements.txt": "requests==9.9\n"})
+    result = resolve_roots(
+        read_requirements(tmp_path), {}, index=_index(), python=UNSTATED, cutoff=CUTOFF
+    )
+    assert len(result.blockers) == 1
+    assert "Python 3.7: " in result.blockers[0]
+    assert "Python 3.9: " in result.blockers[0]
+
+
+def test_a_stated_python_the_root_cannot_install_on_blocks_clears(tmp_path: Path) -> None:
+    write(tmp_path, {"requirements.txt": "modern==1.0\n"})
+    stated = ProjectPython((Version("3.7"),), "runtime.txt")
+    result = resolve_roots(
+        read_requirements(tmp_path), {}, index=_versioned_index(), python=stated, cutoff=CUTOFF
+    )
+    assert result.packages == set()
+    assert "requirements.txt installs could not be resolved" in result.blockers[0]
 
 
 def test_syft_packages_keep_their_place_and_learn_how_they_were_found(tmp_path: Path) -> None:

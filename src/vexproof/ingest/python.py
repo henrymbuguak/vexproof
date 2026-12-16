@@ -9,8 +9,10 @@ The version is the one the project states, first found in this order:
    Poetry's `python` dependency: the lowest version allowed;
 4. the lowest Python 3 version a CI configuration tests (`.travis.yml`, GitHub workflows);
 
-and otherwise the newest CPython released by the commit's day, which a new deployment then
-would have used. Only Python 3 counts.
+and otherwise every one of the last three CPython minor versions released by the commit's day:
+a deployment then could have run any of them (often one or two behind the newest), and the
+packages pip installs can differ by version (markers, `requires-python`). The inventory is
+their union, which can only add alerts, never a clear. Only Python 3 counts.
 """
 
 from __future__ import annotations
@@ -41,10 +43,20 @@ _MINOR = re.compile(r"\b(3)\.(\d{1,2})\b")
 _DOCKERFILE_DIRS = ("", "docker", "deploy", "deployment", "compose", ".docker")
 
 
+UNSTATED_WINDOW = 3  # minor versions resolved for when the project states none
+
+
 @dataclass(frozen=True, slots=True)
 class ProjectPython:
-    version: Version  # major.minor
+    versions: tuple[Version, ...]  # major.minor, oldest first; one unless taken from the date
     source: str  # the file that states it, or "commit date"
+
+    @property
+    def stated(self) -> bool:
+        return self.source != "commit date"
+
+    def __str__(self) -> str:
+        return f"{', '.join(map(str, self.versions))} ({self.source})"
 
 
 def commit_cutoff(repo: Path, now: datetime | None = None) -> datetime:
@@ -62,9 +74,10 @@ def project_python(repo: Path, cutoff: datetime) -> ProjectPython:
         found = finder(repo)
         if found is not None:
             return found
-    released = [v for v, day in RELEASES.items() if day <= cutoff.date()]
-    newest = max(released or ["3.5"], key=Version)
-    return ProjectPython(Version(newest), "commit date")
+    released = sorted(
+        (Version(v) for v, day in RELEASES.items() if day <= cutoff.date()),
+    ) or [Version("3.5")]
+    return ProjectPython(tuple(released[-UNSTATED_WINDOW:]), "commit date")
 
 
 def _minor(text: str) -> Version | None:
@@ -84,7 +97,7 @@ def _runtime(repo: Path) -> ProjectPython | None:
         text = _read(repo / name)
         version = _minor(text) if text else None
         if version:
-            return ProjectPython(version, name)
+            return ProjectPython((version,), name)
     return None
 
 
@@ -101,7 +114,7 @@ def _dockerfile(repo: Path) -> ProjectPython | None:
             # "3.8-slim" states 3.8; "3-alpine3.12" states only a major (3.12 is Alpine's).
             match = re.match(r"(3\.\d{1,2})(?:\D|$)", tag)
             if match:
-                return ProjectPython(Version(match.group(1)), path.relative_to(repo).as_posix())
+                return ProjectPython((Version(match.group(1)),), path.relative_to(repo).as_posix())
     return None
 
 
@@ -116,7 +129,7 @@ def _package_metadata(repo: Path) -> ProjectPython | None:
         text = _read(repo / name)
         match = re.search(pattern, text, re.M) if text else None
         if match:
-            return ProjectPython(Version(match.group(1)), name)
+            return ProjectPython((Version(match.group(1)),), name)
     return None
 
 
@@ -135,4 +148,4 @@ def _ci(repo: Path) -> ProjectPython | None:
     if not found:
         return None
     version, source = min(found)
-    return ProjectPython(version, source)
+    return ProjectPython((version,), source)

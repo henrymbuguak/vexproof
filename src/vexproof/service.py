@@ -246,4 +246,5 @@ def _inventory(result: ScanResult) -> dict[str, Any] | None:
         "unresolved": dict(sorted(inventory.unresolved.items())),
         "fallbacks": list(inventory.fallbacks),
         "blockers": list(inventory.blockers),
+        "notes": list(inventory.notes),
     }

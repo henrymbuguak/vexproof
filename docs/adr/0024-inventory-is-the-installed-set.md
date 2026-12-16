@@ -35,7 +35,12 @@ install.
   Versions are chosen as pip would have chosen them at the end of the pinned commit's day: only
   releases PyPI had published by then count. This is the rule the benchmark's harness installs
   by (its `pypi_asof.py`). Environment markers are evaluated for CPython on Linux at the
-  project's Python version.
+  project's Python version: the one it states (runtime.txt, a Dockerfile's base image, package
+  metadata, then CI), or, when it states none, each of the last three CPython minor versions
+  released by the commit's day, taking the union (decided 16 December 2026). A union can only
+  add packages, so a wrong guess costs alerts, never a clear. A version the requirements do not
+  resolve on at all is left out, since the project cannot have run there; if none resolves,
+  every clear is blocked.
 - **Read dependencies as data, never build.** A package's dependencies come from its metadata
   only, in this order:
   1. a wheel's `METADATA` (PyPI's separate metadata file where it exists, so the wheel need not
