@@ -12,7 +12,8 @@ ALLOWED = {
     "domain": {"domain", "errors"},
     "ingest": {"domain", "errors", "ingest", "gitcmd"},
     "intel": {"domain", "errors", "intel"},
-    "sources": {"domain", "errors", "sources", "gitcmd", "intel"},
+    # sources reads PyPI for the resolver too (ingest's Index), an earlier stage
+    "sources": {"domain", "errors", "sources", "gitcmd", "intel", "ingest"},
     "static": {"domain", "errors", "static", "sources"},
     # the model layer knows nothing about vulnerabilities; symbols uses it but never the network
     "llm": {"errors", "llm"},
