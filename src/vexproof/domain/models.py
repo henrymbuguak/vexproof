@@ -34,11 +34,19 @@ class Level(StrEnum):
     L3_NONE = "L3"
 
 
+Found = Literal["sbom", "syft", "pinned", "resolved"]
+
+
 class Package(Frozen):
     name: str = Field(min_length=1, description="PEP 503 canonical distribution name")
     version: str = Field(min_length=1)
     direct: bool = False
     purl: str | None = None
+    found: Found | None = Field(
+        default=None,
+        description="How it was found (ADR 0024): in a given SBOM, by Syft, as an exact pin in a "
+        "requirements file, or resolved as what pip would install as of the commit's day",
+    )
 
     @field_validator("name")
     @classmethod

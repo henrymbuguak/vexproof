@@ -1,0 +1,61 @@
+# Phase 2: the inventory is the installed set, tuning set (16 December 2026)
+
+`vexproof bench` on the six tuning projects, without the model, against the dataset at
+`546f581` and its pinned OSV snapshot, before and after ADR 0024's resolver is wired into scans.
+"Before" is this branch with `VEXPROOF_RESOLVE=false`, which reproduces the Phase 1 baseline
+(`phase1-baseline-tuning.md`) exactly.
+
+```bash
+uv run vexproof bench ../py-reachability-bench --no-model --rescan --markdown bench.md
+VEXPROOF_RESOLVE=false uv run vexproof bench ../py-reachability-bench --no-model --rescan \
+    --scans before --markdown before.md
+```
+
+## Result
+
+| | Before | After |
+|---|---|---|
+| Alerts | 625 | 776 |
+| Clears | 37 | 46 |
+| Independent groups | 24 | 26 |
+| 95% upper bound per group | 11.7% | 10.9% |
+| Clears labelled reachable (contradicted) | 0 | 0 |
+| Labelled-reachable advisories with no alert | **35** | **0** |
+| Module missing from a closure | 0 | 0 |
+
+ADR 0024's acceptance holds: every labelled-reachable advisory is now raised (healthchecks 9,
+djangogirls 10, netbox 16 had been missed because the packages were not in the inventory), no
+clear is contradicted, and no loaded module is missing from a closure.
+
+## The inventory per project
+
+| Project | Python (where stated) | Cutoff | Pinned | Resolved | Syft only | Unresolved |
+|---|---|---|---|---|---|---|
+| shop | 3.6 (commit date) | 2017-12-30 | 5 | 0 | 0 | 0 |
+| justdjango | 3.9 (commit date) | 2020-12-03 | 22 | 0 | 0 | 0 |
+| healthchecks | 3.9 (docker/Dockerfile) | 2021-05-26 | 9 | 17 | 0 | 0 |
+| babybuddy | 3.8 (runtime.txt) | 2021-05-31 | 38 | 9 | 1 | 0 |
+| djangogirls | 3.5 (.travis.yml) | 2021-05-10 | 39 | 41 | 0 | 0 |
+| netbox | 3.6 (.github/workflows/ci.yml) | 2021-06-01 | 24 | 34 | 0 | 0 |
+
+The resolved sets match the harness's installed packages on all six projects, apart from
+packages the base image provides (setuptools, pip) and djangogirls' google-auth-httplib2, where
+the image's pip 20.2.3 legacy resolver installed a conflicting set (0.1.0) and the resolver
+picks the consistent 0.0.4. Deploy files add uWSGI (healthchecks) and pipenv and gunicorn
+(babybuddy).
+
+## Clears that changed
+
+- **healthchecks, 4 to 0.** django-appconf, which django-compressor installs, is now in the
+  closure, and `appconf.utils` imports by computed name with no framework rule covering it, so
+  every module clear is blocked. A reviewed appconf rule would bring them back.
+- **djangogirls, 2 to 4.** pytest 3.9.1 is no longer cleared: its resolved dependencies put
+  `_pytest`'s computed imports in reach. Added: starkbank-ecdsa (2) and zipp, both resolved
+  dependencies outside the closure, labelled not-reachable.
+- **babybuddy, 0 to 11.** All on packages the Dockerfile's `pip install pipenv` brings in and
+  nothing imports at run time: pip 21.1.2 (7), filelock 3.0.12 (3) and pipenv (1). The pip
+  clears are labelled unknown (the image's pip comes from the base image, at another version);
+  filelock and pipenv are unlabelled, as the dataset did not know they were installed. None is
+  contradicted, but 11 clears no label confirms; worth labelling at the next curation pass.
+
+Of the 46 clears, 35 are labelled not-reachable, 7 unknown and 4 unlabelled.

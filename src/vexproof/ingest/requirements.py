@@ -44,6 +44,9 @@ class RequirementsRead:
     pins: dict[tuple[str, str], str] = field(default_factory=dict)  # (name, version) -> file
     unpinned: dict[str, str] = field(default_factory=dict)  # name -> file
     files: list[str] = field(default_factory=list)  # files read, relative to the repository
+    # Each file no other file includes, with every requirement line it installs (its includes'
+    # too), markers kept: what `pip install -r <file>` resolves (ADR 0024).
+    roots: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def names(self) -> frozenset[str]:
@@ -89,17 +92,23 @@ def read_requirements(repo: Path) -> RequirementsRead:
     read = RequirementsRead()
     seen: set[Path] = set()
 
-    def visit(path: Path) -> None:
+    included: set[Path] = set()
+
+    def visit(path: Path, lines: list[str], stack: tuple[Path, ...] = ()) -> None:
         path = path.resolve()
-        if path in seen or not path.is_file() or not path.is_relative_to(root):
+        if path in stack or not path.is_file() or not path.is_relative_to(root):
             return
+        if stack:
+            included.add(path)
+        first = path not in seen
         seen.add(path)
         rel = str(path.relative_to(root))
-        read.files.append(rel)
+        if first:
+            read.files.append(rel)
         for line in _logical_lines(path.read_text(encoding="utf-8", errors="replace")):
             target = _include(line)
             if target is not None:
-                visit(path.parent / target)
+                visit(path.parent / target, lines, (*stack, path))
                 continue
             if line.startswith(("-", ".", "/")) or "://" in line or line.startswith("git+"):
                 continue  # other options, editable installs, URLs and paths
@@ -107,6 +116,10 @@ def read_requirements(repo: Path) -> RequirementsRead:
             try:
                 requirement = Requirement(spec)
             except InvalidRequirement:
+                continue
+            if not requirement.url:
+                lines.append(spec)
+            if not first:
                 continue
             if requirement.url or (
                 requirement.marker and not requirement.marker.evaluate(_ENVIRONMENT)
@@ -119,9 +132,17 @@ def read_requirements(repo: Path) -> RequirementsRead:
             else:
                 read.pins.setdefault((name, version), rel)
 
+    every: dict[Path, list[str]] = {}
     for pattern in ROOT_GLOBS:
         for path in sorted(repo.glob(pattern)):
-            visit(path)
+            if path.resolve() not in every:
+                every[path.resolve()] = []
+                visit(path, every[path.resolve()])
+    read.roots = {
+        str(path.relative_to(root)): lines
+        for path, lines in every.items()
+        if path not in included and path.is_relative_to(root)
+    }
     # a name pinned in one file and unpinned in another is pinned
     pinned = {n for n, _ in read.pins}
     read.unpinned = {n: f for n, f in read.unpinned.items() if n not in pinned}

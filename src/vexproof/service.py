@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+import httpx
+
 from vexproof.config import Settings
 from vexproof.domain import Verdict
+from vexproof.ingest.python import commit_cutoff
 from vexproof.ingest.repo import checkout
 from vexproof.intel.cache import Cache
-from vexproof.intel.http import JsonHttp, make_client
+from vexproof.intel.http import HOUR, JsonHttp, make_client
 from vexproof.intel.osv_snapshot import OSVSnapshot
 from vexproof.llm.factory import Api, ModelConfig, ModelStack, build_stack
 from vexproof.llm.recording import Mode
@@ -27,6 +31,7 @@ from vexproof.pipeline import (
 )
 from vexproof.sources.git import GitFixFetcher
 from vexproof.sources.pypi import PyPIClient
+from vexproof.sources.pypi_index import PyPIIndex
 from vexproof.sources.store import SourceStore
 
 Progress = Callable[[str], None]
@@ -144,6 +149,7 @@ def run_scan(
     try:
         with make_client(settings.user_agent, settings.http_timeout_s) as client:
             http = JsonHttp(client, cache)
+            index = _index(settings, http, client, repo_path) if settings.resolve else None
             analyzers = (
                 Analyzers(
                     store=SourceStore(
@@ -175,10 +181,26 @@ def run_scan(
                 source=request.target,
                 commit=resolved_commit,
                 progress=progress,
+                index=index,
             )
     finally:
         cache.close()
     return ScanOutcome(result=result, stack=stack, usage=usage(stack))
+
+
+def _index(settings: Settings, http: JsonHttp, client: httpx.Client, repo: Path) -> PyPIIndex:
+    """PyPI for the resolver. A project page read after the cutoff lists every file the cutoff
+    can see, so for a commit older than a day any cached page will do (a rescan repeats)."""
+    cutoff = commit_cutoff(repo)
+    recent = datetime.now(UTC) - cutoff < timedelta(days=1)
+    return PyPIIndex(
+        http,
+        client,
+        settings.cache_dir / "pypi-files",
+        base_url=settings.pypi_url,
+        max_bytes=settings.max_download_mb * 10**6,
+        page_ttl_s=HOUR if recent else None,
+    )
 
 
 def payload(result: ScanResult, usage: dict[str, object] | None = None) -> dict[str, Any]:
@@ -203,6 +225,25 @@ def payload(result: ScanResult, usage: dict[str, object] | None = None) -> dict[
             "selection": selection_counts(result.findings),
             "verdicts": verdict_counts(result.findings),
         },
+        "inventory": _inventory(result),
         "packages": [p.model_dump(mode="json") for p in result.packages],
         "findings": [f.model_dump(mode="json") for f in result.findings],
+    }
+
+
+def _inventory(result: ScanResult) -> dict[str, Any] | None:
+    inventory = result.inventory
+    if inventory is None:
+        return None
+    found: dict[str, int] = {}
+    for package in inventory.packages:
+        key = package.found or "unknown"
+        found[key] = found.get(key, 0) + 1
+    return {
+        "python": inventory.python,
+        "cutoff": inventory.cutoff,
+        "found": dict(sorted(found.items())),
+        "unresolved": dict(sorted(inventory.unresolved.items())),
+        "fallbacks": list(inventory.fallbacks),
+        "blockers": list(inventory.blockers),
     }

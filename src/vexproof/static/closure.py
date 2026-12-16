@@ -106,10 +106,13 @@ def reachability(
     trees: Mapping[Package, SourceTree],
     failures: Mapping[Package, str],
     started: Iterable[Package] = (),
+    blockers: Iterable[str] = (),
 ) -> Reachability:
-    """`started`: packages the project's start commands run (`deploy.deploy_packages`)."""
+    """`started`: packages the project's start commands run (`deploy.deploy_packages`);
+    `blockers`: reasons from outside the closure that no clear can rest on it (ADR 0024)."""
     index = ModuleIndex(trees)
     result = Reachability()
+    result.blockers.extend(blockers)
 
     def roots(found: ModuleImports) -> set[Package]:
         names = _relevant(found.imports | found.dynamic_literals, project.local_modules)

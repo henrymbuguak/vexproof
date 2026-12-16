@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     pypi_url: str = Field(default="https://pypi.org", alias="VEXPROOF_PYPI_URL")
     max_download_mb: int = Field(default=150, gt=0, alias="VEXPROOF_MAX_DOWNLOAD_MB")
     workers: int = Field(default=8, ge=1, le=32, alias="VEXPROOF_WORKERS")
+    resolve: bool = Field(
+        default=True,
+        alias="VEXPROOF_RESOLVE",
+        description="Resolve requirements to every package pip would install as of the commit's "
+        "day (ADR 0024); off, the inventory is Syft's and the exact pins only",
+    )
     # Secrets are optional here; each stage that needs one checks and fails with a clear message.
     model_api_key: SecretStr | None = Field(default=None, alias="MODEL_API_KEY")
     model_base_url: str = Field(default="https://api.meta.ai/v1", alias="VEXPROOF_MODEL_BASE_URL")

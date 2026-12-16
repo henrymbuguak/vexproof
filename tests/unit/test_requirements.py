@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from vexproof.domain import Package
+from vexproof.ingest.inventory import merge
 from vexproof.ingest.requirements import read_requirements
-from vexproof.pipeline import merge_requirement_pins
 
 
 def _write(root: Path, files: dict[str, str]) -> Path:
@@ -89,7 +89,7 @@ def test_cycles_and_paths_outside_the_repository_are_ignored(tmp_path: Path) -> 
 def test_pins_syft_missed_are_added_and_marked_direct(tmp_path: Path) -> None:
     repo = _write(tmp_path, {"requirements/base.txt": "Django==1.8.19\nsix==1.16.0\n"})
     syft = (Package(name="six", version="1.16.0", purl="pkg:pypi/six@1.16.0"),)
-    merged = merge_requirement_pins(syft, read_requirements(repo), frozenset({"django"}))
+    merged = merge(syft, read_requirements(repo), frozenset({"django"}))
     assert [(p.name, p.version, p.direct) for p in merged] == [
         ("django", "1.8.19", True),
         ("six", "1.16.0", False),
