@@ -34,7 +34,7 @@ class Level(StrEnum):
     L3_NONE = "L3"
 
 
-Found = Literal["sbom", "syft", "pinned", "resolved"]
+Found = Literal["sbom", "syft", "locked", "pinned", "resolved"]
 
 
 class Package(Frozen):
@@ -44,8 +44,9 @@ class Package(Frozen):
     purl: str | None = None
     found: Found | None = Field(
         default=None,
-        description="How it was found (ADR 0024): in a given SBOM, by Syft, as an exact pin in a "
-        "requirements file, or resolved as what pip would install as of the commit's day",
+        description="How it was found (ADR 0024): in a given SBOM, by Syft, in a complete "
+        "lockfile, as an exact pin in a requirements file, or resolved as what pip would "
+        "install as of the commit's day",
     )
 
     @field_validator("name")
