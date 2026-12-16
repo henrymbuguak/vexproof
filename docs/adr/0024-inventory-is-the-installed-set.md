@@ -1,6 +1,6 @@
 # ADR 0024: The inventory is the installed set, resolved without running code
 
-**Status:** proposed · **Date:** 2026-12-09 · Extends ADR 0001 and ADR 0008 · Evidence: the
+**Status:** accepted (2026-12-16) · **Date:** 2026-12-09 · Extends ADR 0001 and ADR 0008 · Evidence: the
 benchmark's labels (py-reachability-bench `v0.1.0`), `eval/results/phase1-baseline-tuning.md`
 
 ## Context
@@ -70,7 +70,8 @@ install.
 - More alerts, and more of them stay open. On healthchecks, the labels predict about 40 more
   alerts in scope.
 - The benchmark measures this change directly. On the tuning set, the acceptance test is:
-  - `vexproof bench` lists no advisory labelled reachable that no alert raised (9 today);
+  - `vexproof bench` lists no advisory labelled reachable that no alert raised (35 on the six
+    tuning projects as of 12 December; 9 of them on healthchecks);
   - no clear is contradicted by a run or labelled reachable;
   - no loaded module is missing from a closure.
 - Newly seen packages can block clears that pass today, as gunicorn's computed imports did under
