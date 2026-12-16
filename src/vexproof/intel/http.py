@@ -40,13 +40,29 @@ class JsonHttp:
         self._cache = cache
 
     @staticmethod
-    def _key(method: str, url: str, params: dict[str, str] | None, body: Body) -> str:
-        material = json.dumps([method, url, params or {}, body], sort_keys=True)
+    def _key(
+        method: str,
+        url: str,
+        params: dict[str, str] | None,
+        body: Body,
+        headers: dict[str, str] | None,
+    ) -> str:
+        parts: list[object] = [method, url, params or {}, body]
+        if headers:  # only when given, so keys from before this argument still match
+            parts.append(headers)
+        material = json.dumps(parts, sort_keys=True)
         return hashlib.sha256(material.encode()).hexdigest()
 
     @stamina.retry(on=_retryable, attempts=4, timeout=60.0)
-    def _send(self, method: str, url: str, params: dict[str, str] | None, body: Body) -> str:
-        response = self._client.request(method, url, params=params, json=body)
+    def _send(
+        self,
+        method: str,
+        url: str,
+        params: dict[str, str] | None,
+        body: Body,
+        headers: dict[str, str] | None,
+    ) -> str:
+        response = self._client.request(method, url, params=params, json=body, headers=headers)
         response.raise_for_status()
         return response.text
 
@@ -58,12 +74,13 @@ class JsonHttp:
         params: dict[str, str] | None = None,
         body: Body = None,
         ttl_s: float | None = DAY,
+        headers: dict[str, str] | None = None,
     ) -> JSON:
-        key = self._key(method, url, params, body)
+        key = self._key(method, url, params, body, headers)
         cached = self._cache.get(key, ttl_s) if self._cache else None
         if cached is None:
             try:
-                cached = self._send(method, url, params, body)
+                cached = self._send(method, url, params, body, headers)
             except httpx.HTTPError as exc:
                 raise IntelError(f"{method} {url} failed: {exc}") from exc
             if self._cache:
