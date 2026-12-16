@@ -28,7 +28,7 @@ import json
 import os
 import re
 from collections import deque
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -231,8 +231,12 @@ def module_reachability(
     project_root: Path,
     trees: Mapping[Package, SourceTree],
     failures: Mapping[Package, str],
+    blockers: Sequence[str] = (),
 ) -> ModuleReach:
+    """`blockers`: reasons from outside the closure that no clear can rest on it (an incomplete
+    inventory, ADR 0024)."""
     reach = ModuleReach()
+    reach.blockers.extend(blockers)
     scans, computed_in_project = _load(project_root, trees, reach)
     # Reviewed distributions (Django, Pillow) and modules have their discovery covered by
     # framework rules already: Django's apps, management commands and migrations rules.

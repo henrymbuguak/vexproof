@@ -113,7 +113,11 @@ def test_scan_runs_the_select_stage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def fake_analyze(
-        repo: Path, packages: Sequence[Package], findings: Sequence[Finding], a: Analyzers
+        repo: Path,
+        packages: Sequence[Package],
+        findings: Sequence[Finding],
+        a: Analyzers,
+        blockers: Sequence[str] = (),
     ) -> tuple[Finding, ...]:
         return (_variant("GHSA-pick"),)
 

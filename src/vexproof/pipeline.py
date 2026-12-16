@@ -23,8 +23,12 @@ from vexproof.evidence.clear import MODULE_NOT_LOADED, clear_by_module
 from vexproof.evidence.paths import registry_edges
 from vexproof.evidence.trace import PROMPT_VERSION as TRACE_PROMPT
 from vexproof.evidence.trace import Tracer
+from vexproof.ingest.deploy_installs import deploy_requirements
 from vexproof.ingest.direct import direct_dependency_names
+from vexproof.ingest.inventory import Inventory, merge, resolve_roots
+from vexproof.ingest.python import commit_cutoff, project_python
 from vexproof.ingest.requirements import RequirementsRead, read_requirements
+from vexproof.ingest.resolve import Index
 from vexproof.ingest.sbom import load_sbom, packages_from_sbom
 from vexproof.ingest.syft import generate_sbom
 from vexproof.intel.disputes import find_disputes
@@ -81,6 +85,7 @@ class ScanResult:
     findings: tuple[Finding, ...]
     timings_s: Mapping[str, float] = field(default_factory=dict)
     closure: ModuleClosure | None = None
+    inventory: Inventory | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,44 +105,60 @@ class ModuleClosure:
         )
 
 
+def collect_inventory(
+    repo: Path,
+    sbom_path: Path | None,
+    sbom_generator: Callable[[Path], dict[str, Any]] = generate_sbom,
+    index: Index | None = None,
+) -> Inventory:
+    """What the project installs (ADR 0024): a given SBOM as it is; otherwise Syft's packages
+    and the requirements files' pins, and, with an index, every package pip would install for
+    the requirements and deploy files as of the commit's day."""
+    document = load_sbom(sbom_path) if sbom_path else sbom_generator(repo)
+    direct = direct_dependency_names(repo)
+    listed = packages_from_sbom(document, direct)
+    if sbom_path:
+        return Inventory(tuple(p.model_copy(update={"found": "sbom"}) for p in listed))
+    listed = tuple(p.model_copy(update={"found": "syft"}) for p in listed)
+    read = read_requirements(repo)
+    if index is None:
+        _warn_unpinned(listed, read)
+        return Inventory(merge(listed, read, direct))
+    cutoff = commit_cutoff(repo)
+    python = project_python(repo, cutoff)
+    resolved, blockers, unresolved, fallbacks = resolve_roots(
+        read, deploy_requirements(repo), index=index, python=python, cutoff=cutoff
+    )
+    return Inventory(
+        merge(listed, read, direct, resolved),
+        blockers=tuple(blockers),
+        python=f"{python.version} ({python.source})",
+        cutoff=cutoff.isoformat(),
+        unresolved=unresolved,
+        fallbacks=tuple(fallbacks),
+    )
+
+
 def collect_packages(
     repo: Path,
     sbom_path: Path | None,
     sbom_generator: Callable[[Path], dict[str, Any]] = generate_sbom,
 ) -> tuple[Package, ...]:
-    document = load_sbom(sbom_path) if sbom_path else sbom_generator(repo)
-    direct = direct_dependency_names(repo)
-    packages = packages_from_sbom(document, direct)
-    if sbom_path:
-        return packages  # a given SBOM is the whole inventory
-    return merge_requirement_pins(packages, read_requirements(repo), direct)
+    return collect_inventory(repo, sbom_path, sbom_generator).packages
 
 
-def merge_requirement_pins(
-    packages: tuple[Package, ...], read: RequirementsRead, direct: frozenset[str]
-) -> tuple[Package, ...]:
-    """Add exact pins from requirements files that Syft missed (nested files, `-r` includes)."""
-    found = {(p.name, p.version): p for p in packages}
-    added = 0
-    for (name, version), _file in sorted(read.pins.items()):
-        if (name, version) not in found:
-            found[(name, version)] = Package(
-                name=name, version=version, direct=name in direct, purl=f"pkg:pypi/{name}@{version}"
-            )
-            added += 1
-    if added:
-        log.info("requirements_pins_added", added=added, files=read.files[:8])
-    if read.unpinned:
-        names = {p.name for p in found.values()}
-        missing = sorted(n for n in read.unpinned if n not in names)
-        if missing:
-            log.warning(
-                "requirements_unpinned",
-                count=len(missing),
-                names=missing[:10],
-                note="ranges are not installed versions; pass an SBOM or lock file to include them",
-            )
-    return tuple(sorted(found.values(), key=lambda p: (p.name, p.version)))
+def _warn_unpinned(listed: Sequence[Package], read: RequirementsRead) -> None:
+    if not read.unpinned:
+        return
+    names = {p.name for p in listed} | {n for n, _ in read.pins}
+    missing = sorted(n for n in read.unpinned if n not in names)
+    if missing:
+        log.warning(
+            "requirements_unpinned",
+            count=len(missing),
+            names=missing[:10],
+            note="ranges are not installed versions; resolution is off, so they are left out",
+        )
 
 
 def gather_intel(
@@ -171,10 +192,13 @@ def analyze(
     packages: Sequence[Package],
     findings: Sequence[Finding],
     analyzers: Analyzers,
+    blockers: Sequence[str] = (),
 ) -> tuple[Finding, ...]:
     """Attach evidence to every finding: Level 0 clears, otherwise a fix-commit shortlist."""
     trees, failures = analyzers.store.get_many(packages, workers=analyzers.workers)
-    reach = reachability(scan_project(repo), trees, failures, deploy_packages(repo, trees))
+    reach = reachability(
+        scan_project(repo), trees, failures, deploy_packages(repo, trees), blockers
+    )
     decisions = {f.package: level0(f.package, reach, trees, failures) for f in findings}
     pending = [f for f in findings if not decisions[f.package].cleared]
     if isinstance(analyzers.fetcher, GitFixFetcher):
@@ -272,9 +296,14 @@ def level_counts(findings: Sequence[Finding]) -> dict[str, int]:
     return counts
 
 
-def module_closure(repo: Path, packages: Sequence[Package], analyzers: Analyzers) -> ModuleReach:
+def module_closure(
+    repo: Path,
+    packages: Sequence[Package],
+    analyzers: Analyzers,
+    blockers: Sequence[str] = (),
+) -> ModuleReach:
     trees, failures = analyzers.store.get_many(packages, workers=analyzers.workers)
-    return module_reachability(repo, trees, failures)
+    return module_reachability(repo, trees, failures, blockers)
 
 
 def prove(
@@ -361,13 +390,15 @@ def scan(
     sbom_generator: Callable[[Path], dict[str, Any]] = generate_sbom,
     trace: bool = True,
     progress: Callable[[str], None] | None = None,
+    index: Index | None = None,
 ) -> ScanResult:
     """Run every stage; `progress` hears each stage's name as it starts (see STAGES)."""
     timings: dict[str, float] = {}
     tell = progress or (lambda _: None)
     tell("ingest")
     started = time.perf_counter()
-    packages = collect_packages(repo, sbom_path, sbom_generator)
+    inventory = collect_inventory(repo, sbom_path, sbom_generator, index)
+    packages = inventory.packages
     timings["ingest"] = time.perf_counter() - started
     log.info("ingest_done", packages=len(packages), direct=sum(p.direct for p in packages))
 
@@ -380,7 +411,7 @@ def scan(
     if analyzers is not None and findings:
         tell("analyze")
         started = time.perf_counter()
-        findings = analyze(repo, packages, findings, analyzers)
+        findings = analyze(repo, packages, findings, analyzers, inventory.blockers)
         timings["analyze"] = time.perf_counter() - started
         log.info("analyze_done", **level_counts(findings))
 
@@ -395,7 +426,7 @@ def scan(
     if analyzers is not None and findings:
         tell("prove")
         started = time.perf_counter()
-        reach = module_closure(repo, packages, analyzers)
+        reach = module_closure(repo, packages, analyzers, inventory.blockers)
         closure = ModuleClosure.of(reach)
         findings = prove(repo, packages, findings, analyzers, model, trace=trace, reach=reach)
         timings["prove"] = time.perf_counter() - started
@@ -408,4 +439,5 @@ def scan(
         findings=findings,
         timings_s=timings,
         closure=closure,
+        inventory=inventory,
     )
