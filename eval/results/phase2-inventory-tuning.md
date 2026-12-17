@@ -69,3 +69,29 @@ what the resolver supports), 3.7, 3.8 and 3.9 for justdjango. Both resolve on ev
 with no version left out, and to the same packages as before, since all their requirements are
 exact pins. The result is unchanged: 46 clears in 26 groups (10.9%), none contradicted, every
 labelled-reachable advisory raised.
+
+## Restated 17 December: clears on packages no run installed
+
+babybuddy's 11 clears (pip 21.1.2, filelock 3.0.12, pipenv 2021.5.29) are on packages that only
+its Dockerfile's `pip install --upgrade pipenv gunicorn` installs. The benchmark's harness runs
+babybuddy as `requirements.txt` plus the Procfile's gunicorn, another documented deployment, so
+none of these versions was installed in any observed run: filelock and pipenv not at all, pip at
+23.0.1 from the base image. No run can contradict such a clear, and the dataset cannot label it
+(its label targets are the observed packages).
+
+The scanner is right to count them: it cannot know which documented deployment a user runs, and
+it must never read the observations. The benchmark now reports a clear on a package version no
+run installed as unobserved, outside the bounds, as it already did for projects with no runs.
+
+| | Before this restatement | Now |
+|---|---|---|
+| Clears in the bounds | 46 | 35 |
+| Independent groups | 26 | 23 |
+| 95% upper bound per group | 10.9% | 12.2% |
+| Clears on package versions no run installed | (counted) | 11, all babybuddy |
+| Contradicted, or labelled reachable | 0 | 0 |
+
+All 35 clears in the bounds are labelled not-reachable. Against the Phase 1 baseline
+(37 clears, 24 groups, 11.7%), the inventory cost healthchecks' 4 clears (django-appconf's
+computed imports) and djangogirls' pytest clear, and added djangogirls' starkbank-ecdsa (2) and
+zipp, while every labelled-reachable advisory is now raised.

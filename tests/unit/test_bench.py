@@ -346,3 +346,55 @@ def test_a_clear_labelled_reachable_makes_the_run_unsound(tmp_path: Path) -> Non
     assert data["labelled_reachable_clears"] == ["shop:GHSA-bad"]
     assert data["missed_reachable"] == ["shop:GHSA-unseen:urllib3"]
     assert data["projects"][0]["labels"]["clears_not_reachable"] == ["GHSA-ok"]
+
+
+def test_clears_on_package_versions_no_run_installed_are_kept_out_of_the_bounds() -> None:
+    shop = bench.BenchProject("shop", "https://github.com/o/shop", "a" * 40, "tuning", "hand")
+    installed = _cleared("GHSA-in", "PIL.ImageMath")  # Pillow 4.3.0
+    other = Package(name="pip", version="21.1.2")
+    newer = _cleared("GHSA-pip", "pip._internal").model_copy(update={"package": other})
+    missing = _cleared("GHSA-lock", "filelock").model_copy(
+        update={"package": Package(name="filelock", version="3.0.12")}
+    )
+    observation = Observation(
+        workload="import_sweep.py",
+        python="3.8.17",
+        loaded_modules=frozenset({"PIL"}),
+        executed_functions=frozenset(),
+        packages={"Pillow": "4.3.0", "pip": "23.0.1"},
+    )
+    result = bench.score(
+        "tuning",
+        [
+            bench.score_project(
+                shop, ScanRecord(findings=(installed, newer, missing)), (observation,)
+            )
+        ],
+    )
+    assert [c.finding.advisory.id for c in result.clears] == ["GHSA-in"]
+    assert [f.advisory.id for f in result.unobserved] == ["GHSA-pip", "GHSA-lock"]
+    assert result.group_bound == pytest.approx(bench.upper_bound(1))
+    text = bench.render_markdown(result)
+    assert (
+        "| Clears on package versions no run installed (not in the bounds) | 2 (shop 2) |" in text
+    )
+    data = bench.to_json(result)
+    assert data["unobserved_clears"] == 2
+    assert data["projects"][0]["unobserved"] == [
+        "GHSA-pip:pip@21.1.2",
+        "GHSA-lock:filelock@3.0.12",
+    ]
+
+
+def test_runs_that_record_no_packages_check_every_clear() -> None:
+    shop = bench.BenchProject("shop", "https://github.com/o/shop", "a" * 40, "tuning", "hand")
+    result = bench.score(
+        "tuning",
+        [
+            bench.score_project(
+                shop, ScanRecord(findings=(_cleared("GHSA-x", "PIL.A"),)), (_observation(("PIL",)),)
+            )
+        ],
+    )
+    assert len(result.clears) == 1
+    assert result.unobserved == ()

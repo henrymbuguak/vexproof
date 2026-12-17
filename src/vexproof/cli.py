@@ -783,7 +783,10 @@ def _render_bench(result: bench.BenchResult) -> None:
             escape(p.project.name),
             str(ev.alerts),
             str(ev.open),
-            f"{len(p.unchecked)}, no run-time check" if p.unchecked else str(len(p.clears)),
+            f"{len(p.unchecked)}, no run-time check"
+            if p.unchecked
+            else str(len(p.clears))
+            + (f" (+{len(p.unobserved)} unobserved)" if p.unobserved else ""),
             str(sum(c.contradicted for c in p.clears)),
             str(len(ev.closure.missed)) if ev.closure else "-",
         )
@@ -823,6 +826,11 @@ def _render_bench(result: bench.BenchResult) -> None:
         console.print(
             f"{len(result.unchecked)} clears with no run-time check, not counted in the bounds"
             f" ({escape(', '.join(result.unchecked_projects))}: no observations)"
+        )
+    if result.unobserved:
+        console.print(
+            f"{len(result.unobserved)} clears on package versions no run installed, not counted"
+            " in the bounds (the scan counts deployments the harness did not run)"
         )
     verdict = "[green]sound[/green]" if result.sound else "[red]UNSOUND[/red]"
     console.print(f"verdict: {verdict}")
