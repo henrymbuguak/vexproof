@@ -8,17 +8,20 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from vexproof.llm.types import (
     Effort,
+    Message,
     ModelOutputInvalidError,
     ModelRefusedError,
     ModelRequest,
     ModelResponse,
     ModelTruncatedError,
+    ToolSpec,
     Transport,
 )
 
@@ -59,10 +62,14 @@ def _parse[M: BaseModel](text: str, schema: type[M]) -> M:
 
 
 class StructuredCaller:
-    def __init__(self, transport: Transport, *, effort: Effort | None = None) -> None:
-        """`effort` goes on every request; None leaves it to the transport's default."""
+    def __init__(
+        self, transport: Transport, *, effort: Effort | None = None, tools: bool = False
+    ) -> None:
+        """`effort` goes on every request; None leaves it to the transport's default. `tools`:
+        the transport takes native tool calls (Claude), so loops may use `converse`."""
         self._transport = transport
         self._effort = effort
+        self.tools = tools
 
     @property
     def model(self) -> str:
@@ -114,6 +121,30 @@ class StructuredCaller:
                     f"{purpose}: reply did not match {schema.__name__}: {_brief(exc)}; "
                     f"the reply began {second.text.strip()[:160]!r}"
                 ) from exc
+
+    def converse(
+        self,
+        *,
+        purpose: str,
+        prompt_version: str,
+        system: str,
+        messages: Sequence[Message],
+        tools: Sequence[ToolSpec],
+        max_output_tokens: int = 2000,
+    ) -> ModelResponse:
+        """One turn of a tool-calling conversation. The history only grows, so the latest message
+        ends a cacheable prefix: every earlier turn is read from the prompt cache."""
+        request = ModelRequest(
+            purpose=purpose,
+            prompt_version=prompt_version,
+            system=system,
+            messages=tuple(messages),
+            tools=tuple(tools),
+            cache_points=(len(messages) - 1,),
+            max_output_tokens=max_output_tokens,
+            effort=self._effort,
+        )
+        return _finished(self._transport.complete(request), purpose, max_output_tokens)
 
 
 def _finished(reply: ModelResponse, purpose: str, limit: int) -> ModelResponse:

@@ -22,6 +22,7 @@ from vexproof.evidence.apply import PATH_REVIEWED, apply_trace
 from vexproof.evidence.clear import MODULE_NOT_LOADED, clear_by_module
 from vexproof.evidence.paths import registry_edges
 from vexproof.evidence.trace import PROMPT_VERSION as TRACE_PROMPT
+from vexproof.evidence.trace import TOOL_PROMPT_VERSION as TOOL_TRACE_PROMPT
 from vexproof.evidence.trace import Tracer
 from vexproof.ingest.deploy_installs import deploy_requirements
 from vexproof.ingest.direct import direct_dependency_names
@@ -335,7 +336,7 @@ def prove(
         return cleared
     index = CodeIndex(reach)
     tracer = Tracer(index, registry_edges(index), model.caller)
-    label = f"{model.label} / {TRACE_PROMPT}"
+    label = f"{model.label} / {TOOL_TRACE_PROMPT if model.caller.tools else TRACE_PROMPT}"
     budget_note: list[str] = []
 
     def one(finding: Finding) -> Finding:
