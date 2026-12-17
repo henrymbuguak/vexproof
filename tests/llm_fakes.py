@@ -7,11 +7,11 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from vexproof.llm.factory import ModelConfig, ModelStack, build_stack
+from vexproof.llm.factory import Api, ModelConfig, ModelStack, build_stack
 from vexproof.llm.recording import Mode
-from vexproof.llm.types import ModelError, ModelRequest, ModelResponse
+from vexproof.llm.types import ModelError, ModelRequest, ModelResponse, ToolCall
 
-Reply = str | dict[str, object] | ModelError
+Reply = str | dict[str, object] | ModelError | ModelResponse
 Script = Callable[[ModelRequest], Reply]
 
 
@@ -32,6 +32,8 @@ class ScriptedTransport:
             reply = self._script(request) if callable(self._script) else self._script.pop(0)
         if isinstance(reply, ModelError):
             raise reply
+        if isinstance(reply, ModelResponse):
+            return reply
         text = reply if isinstance(reply, str) else json.dumps(reply)
         return ModelResponse(text=text, model=self._model, input_tokens=100, output_tokens=20)
 
@@ -42,7 +44,9 @@ def scripted_stack(
     *,
     mode: Mode = "live",
     max_tokens: int = 1_000_000,
+    api: Api = "responses",
 ) -> tuple[ModelStack, ScriptedTransport]:
+    """`api="anthropic"` makes the stack take native tool calls, as Claude's does."""
     live = ScriptedTransport(script)
     config = ModelConfig(
         api_key=None,
@@ -51,6 +55,7 @@ def scripted_stack(
         mode=mode,
         max_tokens=max_tokens,
         recordings_dir=tmp / "model",
+        api=api,
     )
     return build_stack(config, live=live), live
 
@@ -69,3 +74,17 @@ def pick(
         "rationale": "the advisory describes this function",
         "confidence": confidence,
     }
+
+
+def tool_reply(*calls: tuple[str, dict[str, object]], text: str = "") -> ModelResponse:
+    """A reply that calls tools, each `(name, input)`, with ids call-1, call-2, ..."""
+    return ModelResponse(
+        text=text,
+        model="fake-model",
+        input_tokens=100,
+        output_tokens=20,
+        stop_reason="tool_use" if calls else "end_turn",
+        tool_calls=tuple(
+            ToolCall(f"call-{i}", name, dict(given)) for i, (name, given) in enumerate(calls, 1)
+        ),
+    )

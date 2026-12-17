@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 
 from tests.codebase import FRAME, build
-from tests.llm_fakes import Reply, scripted_stack
+from tests.llm_fakes import Reply, ScriptedTransport, scripted_stack, tool_reply
 from vexproof.evidence.paths import registry_edges
-from vexproof.evidence.trace import MAX_STEPS, PROMPT_VERSION, Tracer
+from vexproof.evidence.trace import MAX_STEPS, PROMPT_VERSION, TOOL_PROMPT_VERSION, Tracer
+from vexproof.llm.recording import Mode
 from vexproof.llm.types import BudgetExceededError, ModelError, ModelRequest
 from vexproof.static.codeindex import CodeIndex
 
@@ -256,3 +257,122 @@ def test_avoids_accumulate_during_a_review(loose_index: CodeIndex, tmp_path: Pat
     Tracer(loose_index, registry_edges(loose_index), stack.caller).trace(FRAME)
     assert "search(avoid+=[], through=" in live.requests[2].user
     assert live.requests[2].user.count("no verified path with those constraints") == 2
+
+
+# --- native tool calls (Claude) ----------------------------------------------------------------
+
+
+def _tools(
+    index: CodeIndex, script: list[Reply], tmp: Path, mode: Mode = "live"
+) -> tuple[Tracer, ScriptedTransport]:
+    stack, live = scripted_stack(script, tmp, api="anthropic", mode=mode)
+    return Tracer(index, registry_edges(index), stack.caller), live
+
+
+def _results(request: ModelRequest) -> list[dict[str, object]]:
+    return [b for b in request.messages[-1].blocks if b.get("type") == "tool_result"]
+
+
+def test_tool_review_is_one_growing_conversation(loose_index: CodeIndex, tmp_path: Path) -> None:
+    tracer, live = _tools(
+        loose_index,
+        [
+            tool_reply(("callers", {"symbol": FRAME})),
+            tool_reply(("source", {"symbol": "shop.views.process"})),
+            tool_reply(("accept", {"reason": "process receives IcoFile objects"})),
+        ],
+        tmp_path,
+    )
+    outcome = tracer.trace(FRAME)
+    assert outcome.path is not None
+    assert outcome.reviewed
+    assert outcome.note == "process receives IcoFile objects"
+    assert len(live.requests) == 3
+    first = live.requests[0]
+    assert first.prompt_version == TOOL_PROMPT_VERSION
+    assert [t.name for t in first.tools] == ["accept", "search", "callers", "source", "give_up"]
+    assert "POSSIBLE PIL.IcoPlugin.IcoFile.frame" in first.messages[0].content
+    assert first.messages[0].content.endswith("Call one tool.")
+    for before, after in zip(live.requests, live.requests[1:], strict=False):
+        # append-only: each request repeats the last one's messages unchanged, then adds two
+        assert after.messages[: len(before.messages)] == before.messages
+        assert len(after.messages) == len(before.messages) + 2
+        assert after.cache_points == (len(after.messages) - 1,)
+    callers, source = _results(live.requests[1]), _results(live.requests[2])
+    assert callers[0]["tool_use_id"] == "call-1"
+    assert "PIL.IcoPlugin.IcoFile.getimage line 12" in str(callers[0]["content"])
+    assert "def process(obj):" in str(source[0]["content"])
+
+
+def test_tool_search_shows_the_new_path_or_why_none(loose_index: CodeIndex, tmp_path: Path) -> None:
+    tracer, live = _tools(
+        loose_index,
+        [
+            tool_reply(("search", {"avoid": ["shop.views.process"], "through": [], "reason": "r"})),
+            tool_reply(("give_up", {"reason": "nothing handles ICO files"})),
+        ],
+        tmp_path,
+    )
+    outcome = tracer.trace(FRAME)
+    assert outcome.path is None
+    assert outcome.reviewed
+    assert outcome.note == "model found no plausible path: nothing handles ICO files"
+    assert str(_results(live.requests[1])[0]["content"]).startswith(
+        "no verified path with those constraints"
+    )
+
+
+def test_tool_review_nudges_a_reply_without_a_call(loose_index: CodeIndex, tmp_path: Path) -> None:
+    tracer, live = _tools(
+        loose_index,
+        [tool_reply(text="Let me think."), tool_reply(("accept", {"reason": "fine"}))],
+        tmp_path,
+    )
+    assert tracer.trace(FRAME).path is not None
+    assert live.requests[1].messages[-1].content == "Call one of the tools to continue."
+
+
+def test_tool_review_reports_bad_calls_and_skips_calls_after_the_end(
+    loose_index: CodeIndex, tmp_path: Path
+) -> None:
+    tracer, live = _tools(
+        loose_index,
+        [
+            tool_reply(("explode", {})),
+            tool_reply(("accept", {"reason": "ok"}), ("source", {"symbol": FRAME})),
+        ],
+        tmp_path,
+    )
+    outcome = tracer.trace(FRAME)
+    assert outcome.path is not None
+    bad = _results(live.requests[1])[0]
+    assert bad["is_error"] is True
+    assert str(bad["content"]).startswith("invalid call:")
+    assert len(live.requests) == 2  # the accept ended it; the source call was never run
+
+
+def test_tool_review_failures_keep_the_candidate(loose_index: CodeIndex, tmp_path: Path) -> None:
+    tracer, _ = _tools(loose_index, [ModelError("boom")], tmp_path)
+    outcome = tracer.trace(FRAME)
+    assert outcome.path is None
+    assert outcome.candidate is not None
+    assert outcome.note == "path review failed: boom"
+    stuck, live = _tools(
+        loose_index, [tool_reply(("callers", {"symbol": FRAME}))] * MAX_STEPS, tmp_path / "b"
+    )
+    assert stuck.trace(FRAME).note == f"model accepted no path within {MAX_STEPS} steps"
+    assert len(live.requests) == MAX_STEPS
+
+
+def test_tool_reviews_replay_from_recordings(loose_index: CodeIndex, tmp_path: Path) -> None:
+    script = [
+        tool_reply(("source", {"symbol": "shop.views.process"})),
+        tool_reply(("accept", {"reason": "process receives IcoFile objects"})),
+    ]
+    recorded, _ = _tools(loose_index, list(script), tmp_path, mode="cache")
+    assert recorded.trace(FRAME).path is not None
+    replayed, live = _tools(loose_index, [], tmp_path, mode="replay")
+    again = replayed.trace(FRAME)
+    assert again.path is not None
+    assert again.note == "process receives IcoFile objects"
+    assert live.requests == []

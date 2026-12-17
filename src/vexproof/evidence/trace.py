@@ -4,10 +4,12 @@
    made only of certain hops first), and the verifier checks it hop by hop (`paths.py`). No
    path: done, no model call.
 2. Every hop certain: accepted without a model.
-3. Otherwise Muse Spark reviews it in a short loop: accept (saying why each uncertain hop is
+3. Otherwise a model reviews it in a short loop: accept (saying why each uncertain hop is
    plausible), search again around a wrong hop (`avoid`) or along a known route (`through`), or
    look at `callers` and `source`. Whatever path it accepts is verified again; the model can
-   steer the search, never invent a hop.
+   steer the search, never invent a hop. On Claude each step is a native tool call in one
+   conversation that only grows, so earlier turns are read from the prompt cache; transports
+   without tool calls (Muse Spark today) send one JSON action per request instead.
 
 Requests depend only on the target and the evidence shown, never on the advisory, so findings
 that share a vulnerable function share answers, and recordings replay across runs.
@@ -17,9 +19,10 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
-from typing import Literal
+from dataclasses import field as dataclass_field
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from vexproof.evidence.paths import (
     SearchResult,
@@ -30,11 +33,12 @@ from vexproof.evidence.paths import (
     verify_path,
 )
 from vexproof.llm.structured import StructuredCaller
-from vexproof.llm.types import BudgetExceededError, ModelError
+from vexproof.llm.types import BudgetExceededError, Message, ModelError, ToolSpec
 from vexproof.prompts import load_prompt
 from vexproof.static.codeindex import CodeIndex, Scope
 
-PROMPT_VERSION = "trace_path.v3"
+PROMPT_VERSION = "trace_path.v3"  # one JSON action per request
+TOOL_PROMPT_VERSION = "trace_path.v4"  # native tool calls, one growing conversation
 PURPOSE = "trace_path"
 MAX_STEPS = 12
 MAX_OUTPUT_TOKENS = 16_000
@@ -139,6 +143,69 @@ def _tidy(data: dict[str, object]) -> dict[str, object]:
     return data
 
 
+_NAMES = {"type": "array", "items": {"type": "string"}}
+_REASON = {"type": "string", "description": "one or two sentences"}
+
+
+def _tool(name: str, description: str, **properties: dict[str, Any]) -> ToolSpec:
+    schema = {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+    return ToolSpec(name, description, schema)
+
+
+TOOLS = (
+    _tool(
+        "accept",
+        "Every POSSIBLE hop of the latest candidate path is plausible at run time. Ends the "
+        "review.",
+        reason={"type": "string", "description": "why each POSSIBLE hop holds, hop by hop"},
+    ),
+    _tool(
+        "search",
+        "Search again: around a wrong hop (`avoid` the step before it, never the target) and/or "
+        "`through` steps on the real path, in order. Avoids accumulate during the review.",
+        avoid={**_NAMES, "description": "qualified names the path must not use"},
+        through={**_NAMES, "description": "qualified names to pass through, in order"},
+        reason=_REASON,
+    ),
+    _tool(
+        "callers",
+        "List what mentions a function in the loaded code.",
+        symbol={"type": "string", "description": "a qualified name"},
+    ),
+    _tool(
+        "source",
+        "Show a function's code.",
+        symbol={"type": "string", "description": "a qualified name"},
+    ),
+    _tool("give_up", "No plausible path exists. Ends the review.", reason=_REASON),
+)
+_ASK_TOOL = "Call one tool."
+
+
+def _result(call_id: str, text: str, *, error: bool = False) -> dict[str, Any]:
+    block: dict[str, Any] = {"type": "tool_result", "tool_use_id": call_id, "content": text}
+    if error:
+        block["is_error"] = True
+    return block
+
+
+def _brief(exc: Exception) -> str:
+    return str(exc).splitlines()[0][:300]
+
+
+@dataclass
+class _Review:
+    current: VerifiedPath | None
+    avoided: set[str] = dataclass_field(
+        default_factory=set
+    )  # accumulates: never repeated by the model
+
+
 @dataclass(frozen=True)
 class TraceOutcome:
     path: VerifiedPath | None
@@ -212,68 +279,126 @@ class Tracer:
 
     def _review(self, target: Scope, first: SearchResult) -> TraceOutcome:
         assert self._caller is not None  # noqa: S101 - checked by _trace
-        current: VerifiedPath | None = first.path
+        review = _Review(first.path)
+        try:
+            if self._caller.tools:
+                return self._review_with_tools(self._caller, target, review)
+            return self._review_with_json(self._caller, target, review)
+        except BudgetExceededError:
+            raise
+        except ModelError as exc:
+            return TraceOutcome(None, False, f"path review failed: {exc}", candidate=review.current)
+
+    def _review_with_tools(
+        self, caller: StructuredCaller, target: Scope, review: _Review
+    ) -> TraceOutcome:
+        """Native tool calls in one conversation that only grows, so every turn after the first
+        reads the earlier ones from the prompt cache."""
+        system = load_prompt(TOOL_PROMPT_VERSION)
+        messages = [Message("user", self._render(target, review.current, [], ask=_ASK_TOOL))]
+        for _ in range(MAX_STEPS):
+            reply = caller.converse(
+                purpose=PURPOSE,
+                prompt_version=TOOL_PROMPT_VERSION,
+                system=system,
+                messages=messages,
+                tools=TOOLS,
+                max_output_tokens=MAX_OUTPUT_TOKENS,
+            )
+            messages.append(Message.reply(reply))
+            if not reply.tool_calls:
+                messages.append(Message("user", "Call one of the tools to continue."))
+                continue
+            results: list[dict[str, Any]] = []
+            outcome: TraceOutcome | None = None
+            for call in reply.tool_calls:
+                if outcome is not None:
+                    results.append(_result(call.id, "not run: the review has ended"))
+                    continue
+                try:
+                    act = TraceAction.model_validate({**call.input, "action": call.name})
+                except ValidationError as exc:
+                    results.append(_result(call.id, f"invalid call: {_brief(exc)}", error=True))
+                    continue
+                step = self._apply(target, review, act)
+                if isinstance(step, TraceOutcome):
+                    outcome = step
+                    results.append(_result(call.id, "recorded"))
+                else:
+                    results.append(_result(call.id, step))
+            if outcome is not None:
+                return outcome
+            messages.append(Message("user", "", blocks=tuple(results)))
+        return TraceOutcome(
+            None, True, f"model accepted no path within {MAX_STEPS} steps", review.current
+        )
+
+    def _review_with_json(
+        self, caller: StructuredCaller, target: Scope, review: _Review
+    ) -> TraceOutcome:
+        """One JSON action per request, the history re-rendered each time (transports without
+        native tool calls)."""
         history: list[tuple[str, str]] = []
-        avoided: set[str] = set()  # accumulates: the model need not repeat earlier entries
         system = load_prompt(PROMPT_VERSION)
         for _ in range(MAX_STEPS):
-            user = self._render(target, current, history)
-            try:
-                act = self._caller.ask(
-                    TraceAction,
-                    purpose=PURPOSE,
-                    prompt_version=PROMPT_VERSION,
-                    system=system,
-                    user=user,
-                    max_output_tokens=MAX_OUTPUT_TOKENS,
-                )
-            except BudgetExceededError:
-                raise
-            except ModelError as exc:
-                return TraceOutcome(None, False, f"path review failed: {exc}", candidate=current)
-            if act.action == "accept":
-                if current is None:
-                    history.append((_describe(act), "there is no current path to accept"))
-                    continue
-                again = verify_path(
-                    [Step(h.symbol, h.line) for h in current.hops], target.qualname, self._index
-                )
-                if isinstance(again, VerifiedPath):
-                    for hop in _uncertain(again):
-                        self._approved.setdefault(hop, act.reason.strip()[:300])
-                    return TraceOutcome(again, True, act.reason.strip())
-                history.append((_describe(act), "the path no longer verifies"))
-            elif act.action == "give_up":
-                return TraceOutcome(
-                    None, True, f"model found no plausible path: {act.reason.strip()}", current
-                )
-            elif act.action == "search":
-                result = find_path(
-                    target,
-                    self._index,
-                    self._extra,
-                    avoid=(avoided := avoided | _avoid(act.avoid, target, current)),
-                    through=[t for t in act.through if t != target.qualname],
-                    trusted=set(self._approved),
-                )
-                current = result.path
-                observation = (
-                    "new candidate path shown above"
-                    if result.path
-                    else "no verified path with those constraints"
-                    + (f" ({result.rejected[-1]})" if result.rejected else "")
-                )
-                history.append((_describe(act), observation))
-            elif act.action == "callers":
-                history.append((_describe(act), self._callers(act.symbol)))
-            else:
-                source = self._index.source(act.symbol)
-                history.append(
-                    (_describe(act), f"<code>\n{source}\n</code>" if source else "unknown function")
-                )
+            act = caller.ask(
+                TraceAction,
+                purpose=PURPOSE,
+                prompt_version=PROMPT_VERSION,
+                system=system,
+                user=self._render(target, review.current, history),
+                max_output_tokens=MAX_OUTPUT_TOKENS,
+            )
+            step = self._apply(target, review, act)
+            if isinstance(step, TraceOutcome):
+                return step
+            if act.action == "search" and review.current is not None:
+                step = "new candidate path shown above"
+            history.append((_describe(act), step))
         return TraceOutcome(
-            None, True, f"model accepted no path within {MAX_STEPS} steps", candidate=current
+            None, True, f"model accepted no path within {MAX_STEPS} steps", review.current
         )
+
+    def _apply(  # noqa: PLR0911 - one return per action
+        self, target: Scope, review: _Review, act: TraceAction
+    ) -> TraceOutcome | str:
+        """Carry out one action: the outcome if it ends the review, else what it found."""
+        if act.action == "accept":
+            current = review.current
+            if current is None:
+                return "there is no current path to accept"
+            again = verify_path(
+                [Step(h.symbol, h.line) for h in current.hops], target.qualname, self._index
+            )
+            if not isinstance(again, VerifiedPath):
+                return "the path no longer verifies"
+            for hop in _uncertain(again):
+                self._approved.setdefault(hop, act.reason.strip()[:300])
+            return TraceOutcome(again, True, act.reason.strip())
+        if act.action == "give_up":
+            return TraceOutcome(
+                None, True, f"model found no plausible path: {act.reason.strip()}", review.current
+            )
+        if act.action == "search":
+            review.avoided |= _avoid(act.avoid, target, review.current)
+            result = find_path(
+                target,
+                self._index,
+                self._extra,
+                avoid=review.avoided,
+                through=[t for t in act.through if t != target.qualname],
+                trusted=set(self._approved),
+            )
+            review.current = result.path
+            if result.path is not None:
+                return "new candidate path:\n" + "\n".join(self._path_lines(result.path))
+            return "no verified path with those constraints" + (
+                f" ({result.rejected[-1]})" if result.rejected else ""
+            )
+        if act.action == "callers":
+            return self._callers(act.symbol)
+        source = self._index.source(act.symbol)
+        return f"<code>\n{source}\n</code>" if source else "unknown function"
 
     def _callers(self, symbol: str) -> str:
         scope = self._index.scope(symbol)
@@ -294,7 +419,11 @@ class Tracer:
         )
 
     def _render(
-        self, target: Scope, current: VerifiedPath | None, history: list[tuple[str, str]]
+        self,
+        target: Scope,
+        current: VerifiedPath | None,
+        history: list[tuple[str, str]],
+        ask: str = "Choose the next action.",
     ) -> str:
         reach = self._index.reach
         parts = [
@@ -306,25 +435,27 @@ class Tracer:
         if current is None:
             parts.append("There is no current candidate path.")
         else:
-            parts += ["Current candidate path (verified hop by hop):", "<code>"]
-            approved = self._approved
-            for i, hop in enumerate(current.hops):
-                mark = "start" if i == 0 else ("certain" if hop.certain else "POSSIBLE")
-                if mark == "POSSIBLE" and (
-                    (current.hops[i - 1].symbol, current.hops[i - 1].line, hop.symbol) in approved
-                ):
-                    mark = "reviewed"
-                code = self._index.line(self._index.module_of(hop.symbol) or "", hop.line)
-                parts.append(f"{i:>2} {mark:8} {hop.symbol}  [{hop.file}:{hop.line}]  {code[:100]}")
-            parts.append("</code>")
+            parts += ["Current candidate path (verified hop by hop):", *self._path_lines(current)]
         if history:
             parts += ["", "Your earlier steps:"]
             for i, (action, observation) in enumerate(history):
                 recent = i >= len(history) - _RECENT
                 shown = observation if recent else observation[:200] + " ..."
                 parts.append(f"- {action}\n{shown}")
-        parts += ["", "Choose the next action."]
+        parts += ["", ask]
         return "\n".join(parts)
+
+    def _path_lines(self, path: VerifiedPath) -> list[str]:
+        lines = ["<code>"]
+        for i, hop in enumerate(path.hops):
+            mark = "start" if i == 0 else ("certain" if hop.certain else "POSSIBLE")
+            if mark == "POSSIBLE" and (
+                (path.hops[i - 1].symbol, path.hops[i - 1].line, hop.symbol) in self._approved
+            ):
+                mark = "reviewed"
+            code = self._index.line(self._index.module_of(hop.symbol) or "", hop.line)
+            lines.append(f"{i:>2} {mark:8} {hop.symbol}  [{hop.file}:{hop.line}]  {code[:100]}")
+        return [*lines, "</code>"]
 
 
 def _describe(act: TraceAction) -> str:
