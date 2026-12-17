@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from vexproof.evidence.paths import (
     SearchResult,
@@ -37,114 +37,40 @@ from vexproof.llm.types import BudgetExceededError, Message, ModelError, ToolSpe
 from vexproof.prompts import load_prompt
 from vexproof.static.codeindex import CodeIndex, Scope
 
-PROMPT_VERSION = "trace_path.v3"  # one JSON action per request
-TOOL_PROMPT_VERSION = "trace_path.v4"  # native tool calls, one growing conversation
+PROMPT_VERSION = "trace_path.v4"  # tool calls in one growing conversation (ADR 0014)
 PURPOSE = "trace_path"
 MAX_STEPS = 12
 MAX_OUTPUT_TOKENS = 16_000
-_RECENT = 3  # observations shown in full; older ones are shortened
 _LIST = 25
 
 
 class TraceAction(BaseModel):
-    """One review step. Parsing is lenient about shape, never about meaning.
+    """One review step: a tool call's name and input. Strict, with no repair: a transport that
+    has no native tools repairs its model's replies before they get here (`emulated_tools`)."""
 
-    Models without enforced schemas often leave out fields they consider empty, or wrap the
-    arguments the way tool calls look (`{"name": "search", "arguments": {...}}`). Those shapes are
-    normalised; an unknown action is still an error.
-    """
-
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     action: Literal["accept", "search", "callers", "source", "give_up"]
-    avoid: list[str] = Field(
-        default_factory=list, description="search: qualified names the path must not use"
-    )
-    through: list[str] = Field(
-        default_factory=list, description="search: qualified names to pass through, in order"
-    )
-    symbol: str = Field(default="", description="callers/source: a qualified name; else empty")
-    reason: str = Field(
-        default="", description="one or two sentences; for accept, why each POSSIBLE hop holds"
-    )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _normalise(cls, data: object) -> object:
-        return _tidy(_unwrap(data)) if isinstance(data, dict) else data
-
-
-_WRAPPERS = ("arguments", "args", "parameters", "params", "input")
-_ALIASES = {
-    "action": (
-        "reply",
-        "decision",
-        "choice",
-        "verb",
-        "tool",
-        "name",
-        "next_action",
-        "type",
-        "step",
-    ),
-    "symbol": ("target", "function", "qualname", "qualified_name"),
-    "reason": ("rationale", "explanation", "why"),
-}
-
-
-# What models say instead of the five actions, seen with Muse Spark Open and close variants.
-_SYNONYMS = {
-    **dict.fromkeys(
-        ["avoid", "search_again", "re_search", "research", "retry", "reroute", "route",
-         "alternative", "find_path", "new_path", "reject_hop"],
-        "search",
-    ),
-    **dict.fromkeys(["approve", "confirm", "plausible", "accept_path", "yes"], "accept"),
-    **dict.fromkeys(["reject", "giveup", "stop", "no_path", "none", "unreachable"], "give_up"),
-    **dict.fromkeys(["find_callers", "who_calls", "list_callers", "caller"], "callers"),
-    **dict.fromkeys(["read", "show", "show_source", "view", "inspect", "code"], "source"),
-}  # fmt: skip
-
-
-def _unwrap(data: dict[str, object]) -> dict[str, object]:
-    """`{"TraceAction": {...}}` and `{"name": ..., "arguments": {...}}` -> one flat object."""
-    if "action" not in data and len(data) == 1:
-        (only,) = data.values()
-        if isinstance(only, dict):
-            data = only
-    flat = dict(data)
-    for key in _WRAPPERS:
-        inner = flat.pop(key, None)
-        if isinstance(inner, dict):
-            flat = {**inner, **flat}
-    for field, aliases in _ALIASES.items():
-        if field not in flat:
-            found = next((flat[a] for a in aliases if isinstance(flat.get(a), str)), None)
-            if found is not None:
-                flat[field] = found
-    return flat
-
-
-def _tidy(data: dict[str, object]) -> dict[str, object]:
-    """ "Give Up" -> "give_up"; a string for a list -> a list; null -> the default."""
-    action = data.get("action")
-    if isinstance(action, str):
-        word = action.strip().lower().replace(" ", "_").replace("-", "_")
-        data["action"] = _SYNONYMS.get(word, word)
-    for field in ("avoid", "through"):
-        value = data.get(field)
-        if isinstance(value, str):
-            data[field] = [value] if value else []
-        elif value is None:
-            data.pop(field, None)
-    for field in ("symbol", "reason"):
-        if data.get(field) is None:
-            data.pop(field, None)
-    return data
+    avoid: list[str] = Field(default_factory=list)
+    through: list[str] = Field(default_factory=list)
+    symbol: str = ""
+    reason: str = ""
 
 
 _NAMES = {"type": "array", "items": {"type": "string"}}
 _REASON = {"type": "string", "description": "one or two sentences"}
+
+
+# What models without native tools say instead of the five names, seen with Muse Spark Open and
+# close variants; only the emulating transport reads them.
+_ALIASES = {
+    "search": ["avoid", "search_again", "re_search", "research", "retry", "reroute", "route",
+               "alternative", "find_path", "new_path", "reject_hop"],
+    "accept": ["approve", "confirm", "plausible", "accept_path", "yes"],
+    "give_up": ["reject", "giveup", "stop", "no_path", "none", "unreachable"],
+    "callers": ["find_callers", "who_calls", "list_callers", "caller"],
+    "source": ["read", "show", "show_source", "view", "inspect", "code"],
+}  # fmt: skip
 
 
 def _tool(name: str, description: str, **properties: dict[str, Any]) -> ToolSpec:
@@ -154,7 +80,7 @@ def _tool(name: str, description: str, **properties: dict[str, Any]) -> ToolSpec
         "required": list(properties),
         "additionalProperties": False,
     }
-    return ToolSpec(name, description, schema)
+    return ToolSpec(name, description, schema, frozenset(_ALIASES.get(name, ())))
 
 
 TOOLS = (
@@ -184,7 +110,6 @@ TOOLS = (
     ),
     _tool("give_up", "No plausible path exists. Ends the review.", reason=_REASON),
 )
-_ASK_TOOL = "Call one tool."
 
 
 def _result(call_id: str, text: str, *, error: bool = False) -> dict[str, Any]:
@@ -281,9 +206,7 @@ class Tracer:
         assert self._caller is not None  # noqa: S101 - checked by _trace
         review = _Review(first.path)
         try:
-            if self._caller.tools:
-                return self._review_with_tools(self._caller, target, review)
-            return self._review_with_json(self._caller, target, review)
+            return self._review_with_tools(self._caller, target, review)
         except BudgetExceededError:
             raise
         except ModelError as exc:
@@ -292,14 +215,14 @@ class Tracer:
     def _review_with_tools(
         self, caller: StructuredCaller, target: Scope, review: _Review
     ) -> TraceOutcome:
-        """Native tool calls in one conversation that only grows, so every turn after the first
-        reads the earlier ones from the prompt cache."""
-        system = load_prompt(TOOL_PROMPT_VERSION)
-        messages = [Message("user", self._render(target, review.current, [], ask=_ASK_TOOL))]
+        """Tool calls in one conversation that only grows, so every turn after the first reads
+        the earlier ones from the prompt cache (Claude; other transports emulate the tools)."""
+        system = load_prompt(PROMPT_VERSION)
+        messages = [Message("user", self._render(target, review.current))]
         for _ in range(MAX_STEPS):
             reply = caller.converse(
                 purpose=PURPOSE,
-                prompt_version=TOOL_PROMPT_VERSION,
+                prompt_version=PROMPT_VERSION,
                 system=system,
                 messages=messages,
                 tools=TOOLS,
@@ -329,32 +252,6 @@ class Tracer:
             if outcome is not None:
                 return outcome
             messages.append(Message("user", "", blocks=tuple(results)))
-        return TraceOutcome(
-            None, True, f"model accepted no path within {MAX_STEPS} steps", review.current
-        )
-
-    def _review_with_json(
-        self, caller: StructuredCaller, target: Scope, review: _Review
-    ) -> TraceOutcome:
-        """One JSON action per request, the history re-rendered each time (transports without
-        native tool calls)."""
-        history: list[tuple[str, str]] = []
-        system = load_prompt(PROMPT_VERSION)
-        for _ in range(MAX_STEPS):
-            act = caller.ask(
-                TraceAction,
-                purpose=PURPOSE,
-                prompt_version=PROMPT_VERSION,
-                system=system,
-                user=self._render(target, review.current, history),
-                max_output_tokens=MAX_OUTPUT_TOKENS,
-            )
-            step = self._apply(target, review, act)
-            if isinstance(step, TraceOutcome):
-                return step
-            if act.action == "search" and review.current is not None:
-                step = "new candidate path shown above"
-            history.append((_describe(act), step))
         return TraceOutcome(
             None, True, f"model accepted no path within {MAX_STEPS} steps", review.current
         )
@@ -418,13 +315,8 @@ class Tracer:
             "<code>\n" + "\n".join(lines) + "\n</code>" + (f"\n... {more} more" if more > 0 else "")
         )
 
-    def _render(
-        self,
-        target: Scope,
-        current: VerifiedPath | None,
-        history: list[tuple[str, str]],
-        ask: str = "Choose the next action.",
-    ) -> str:
+    def _render(self, target: Scope, current: VerifiedPath | None) -> str:
+        """The review's first message: the target, why it is loaded, and the candidate path."""
         reach = self._index.reach
         parts = [
             f"Target: {target.qualname}",
@@ -436,13 +328,7 @@ class Tracer:
             parts.append("There is no current candidate path.")
         else:
             parts += ["Current candidate path (verified hop by hop):", *self._path_lines(current)]
-        if history:
-            parts += ["", "Your earlier steps:"]
-            for i, (action, observation) in enumerate(history):
-                recent = i >= len(history) - _RECENT
-                shown = observation if recent else observation[:200] + " ..."
-                parts.append(f"- {action}\n{shown}")
-        parts += ["", ask]
+        parts += ["", "Call one tool."]
         return "\n".join(parts)
 
     def _path_lines(self, path: VerifiedPath) -> list[str]:
@@ -456,14 +342,6 @@ class Tracer:
             code = self._index.line(self._index.module_of(hop.symbol) or "", hop.line)
             lines.append(f"{i:>2} {mark:8} {hop.symbol}  [{hop.file}:{hop.line}]  {code[:100]}")
         return [*lines, "</code>"]
-
-
-def _describe(act: TraceAction) -> str:
-    if act.action == "search":
-        return f"search(avoid+={act.avoid}, through={act.through})"
-    if act.action in {"callers", "source"}:
-        return f"{act.action}({act.symbol})"
-    return act.action
 
 
 def _avoid(names: list[str], target: Scope, current: VerifiedPath | None) -> set[str]:

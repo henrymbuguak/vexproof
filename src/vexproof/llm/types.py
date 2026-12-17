@@ -71,6 +71,9 @@ class ToolSpec:
     name: str
     description: str
     input_schema: dict[str, Any] = field(hash=False)
+    # other words a model without native tools uses for this one ("approve" for accept). Only the
+    # emulating transport reads them; they are never sent, and never part of a request's key.
+    aliases: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

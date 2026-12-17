@@ -81,7 +81,7 @@ def build_stack(config: ModelConfig, live: Transport | None = None) -> ModelStac
     recorder = RecordingTransport(live, config.recordings_dir, config.mode, model=config.model)
     price_of, prices = price_lookup(config.price_input_per_m, config.price_output_per_m)
     budget = BudgetTransport(recorder, config.max_tokens, price_of)
-    caller = StructuredCaller(budget, effort=config.effort, tools=config.api == "anthropic")
+    caller = StructuredCaller(budget, effort=config.effort)
     return ModelStack(caller=caller, budget=budget, workers=config.workers, prices=prices)
 
 

@@ -62,14 +62,10 @@ def _parse[M: BaseModel](text: str, schema: type[M]) -> M:
 
 
 class StructuredCaller:
-    def __init__(
-        self, transport: Transport, *, effort: Effort | None = None, tools: bool = False
-    ) -> None:
-        """`effort` goes on every request; None leaves it to the transport's default. `tools`:
-        the transport takes native tool calls (Claude), so loops may use `converse`."""
+    def __init__(self, transport: Transport, *, effort: Effort | None = None) -> None:
+        """`effort` goes on every request; None leaves it to the transport's default."""
         self._transport = transport
         self._effort = effort
-        self.tools = tools
 
     @property
     def model(self) -> str:
@@ -132,8 +128,9 @@ class StructuredCaller:
         tools: Sequence[ToolSpec],
         max_output_tokens: int = 2000,
     ) -> ModelResponse:
-        """One turn of a tool-calling conversation. The history only grows, so the latest message
-        ends a cacheable prefix: every earlier turn is read from the prompt cache."""
+        """One turn of a tool-calling conversation (native on Claude, emulated elsewhere). The
+        history only grows, so the latest message ends a cacheable prefix: every earlier turn is
+        read from the prompt cache."""
         request = ModelRequest(
             purpose=purpose,
             prompt_version=prompt_version,
