@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from packaging.utils import canonicalize_name
+from packaging.version import InvalidVersion, Version
 
 from vexproof.domain import Finding, Level, Verdict
 from vexproof.errors import IngestError
@@ -290,6 +292,9 @@ class ProjectResult:
     coverage: Mapping[str, Mapping[str, Any]]  # per run kind: the harness's coverage figures
     unchecked: tuple[Finding, ...] = ()  # clears with no run to check them against
     labels: LabelCheck | None = None  # None: the dataset has no labels for this project
+    # clears on a package version no run installed: the scan counts more deployments than the
+    # harness ran (a Dockerfile's extra installs), and no run can contradict these
+    unobserved: tuple[Finding, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -315,6 +320,11 @@ class BenchResult:
     @property
     def unchecked_projects(self) -> tuple[str, ...]:
         return tuple(p.project.name for p in self.projects if p.unchecked)
+
+    @property
+    def unobserved(self) -> tuple[Finding, ...]:
+        """Clears on package versions no run installed: reported, never counted in a bound."""
+        return tuple(f for p in self.projects for f in p.unobserved)
 
     @property
     def contradicted_groups(self) -> int:
@@ -365,13 +375,37 @@ def score_project(
     if not runs:
         return ProjectResult(project, evaluate(record, _NO_RUN), (), {}, cleared, checked)
     observation = merge(runs)
-    clears = tuple(check_clear(project.name, f, observation) for f in cleared)
+    installed = _installed(observation)
+    unobserved = tuple(f for f in cleared if installed is not None and not _ran(f, installed))
+    clears = tuple(
+        check_clear(project.name, f, observation) for f in cleared if f not in unobserved
+    )
     coverage = {
         "sweep" if r.workload == "import_sweep.py" else "workload": r.coverage
         for r in runs
         if r.coverage
     }
-    return ProjectResult(project, evaluate(record, observation), clears, coverage, (), checked)
+    return ProjectResult(
+        project, evaluate(record, observation), clears, coverage, (), checked, unobserved
+    )
+
+
+def _installed(observation: Observation) -> dict[str, str] | None:
+    """{canonical name: version} the runs installed; None if they did not record it."""
+    if not observation.packages:
+        return None
+    return {str(canonicalize_name(n)): v for n, v in observation.packages.items()}
+
+
+def _ran(finding: Finding, installed: Mapping[str, str]) -> bool:
+    """The finding's package, at its version, was installed in a run."""
+    version = installed.get(str(canonicalize_name(finding.package.name)))
+    if version is None:
+        return False
+    try:
+        return Version(version) == Version(finding.package.version)
+    except InvalidVersion:
+        return version == finding.package.version
 
 
 def score(
@@ -472,6 +506,10 @@ def render_markdown(result: BenchResult) -> str:
         f"| Clears with no run-time check (not in the bounds) | {len(result.unchecked)}"
         + (f" ({', '.join(result.unchecked_projects)})" if result.unchecked else "")
         + " |",
+        "| Clears on package versions no run installed (not in the bounds) | "
+        f"{len(result.unobserved)}"
+        + (f" ({_by_project(result)})" if result.unobserved else "")
+        + " |",
         f"| Loaded modules missing from a closure | {result.closure_missed} |",
         *_label_rows(result),
         f"| Upper bound per group (headline) | {_pct(result.group_bound)} |",
@@ -541,6 +579,7 @@ def to_json(result: BenchResult) -> dict[str, Any]:
         "contradicted_clears": len(result.contradicted),
         "contradicted_groups": result.contradicted_groups,
         "unchecked_clears": len(result.unchecked),
+        "unobserved_clears": len(result.unobserved),
         "closure_missed": result.closure_missed,
         "labelled_reachable_clears": [f"{n}:{f.advisory.id}" for n, f in result.labelled_reachable],
         "missed_reachable": [
@@ -557,6 +596,9 @@ def to_json(result: BenchResult) -> dict[str, Any]:
                 "open": p.evaluation.open,
                 "clears": len(p.clears),
                 "unchecked": [f.advisory.id for f in p.unchecked],
+                "unobserved": [
+                    f"{f.advisory.id}:{f.package.name}@{f.package.version}" for f in p.unobserved
+                ],
                 "contradicted": [c.finding.advisory.id for c in p.clears if c.contradicted],
                 "closure_missed": list(p.evaluation.closure.missed) if p.evaluation.closure else [],
                 "reachable": len(p.evaluation.paths),
@@ -590,3 +632,9 @@ def _label_json(check: LabelCheck) -> dict[str, Any]:
         "never_raised": [f"{lb.advisory}:{lb.package}" for lb in check.not_raised],
         "reachable_never_raised": [f"{lb.advisory}:{lb.package}" for lb in check.missed_reachable],
     }
+
+
+def _by_project(result: BenchResult) -> str:
+    return ", ".join(
+        f"{p.project.name} {len(p.unobserved)}" for p in result.projects if p.unobserved
+    )
