@@ -16,10 +16,12 @@ closure then, since a package missing from it could import anything.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 import structlog
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
 
 from vexproof.domain import Package
 from vexproof.domain.models import Found
@@ -46,15 +48,18 @@ def merge(
     read: RequirementsRead,
     direct: frozenset[str],
     resolved: Iterable[tuple[str, str]] = (),
+    locked: Iterable[tuple[str, str]] = (),
 ) -> tuple[Package, ...]:
-    """One package per (name, version): Syft's, then requirement pins, then resolved ones."""
+    """One package per (name, version): Syft's, then locked, pinned and resolved ones. Each says
+    the most direct way it was found: a lockfile, then an exact pin, then resolution."""
     found: dict[tuple[str, str], Package] = {}
     for package in listed:
         found.setdefault((package.name, package.version), package)
     pins = set(read.pins)
-    for name, version in sorted(pins | set(resolved)):
+    locks = set(locked)
+    for name, version in sorted(pins | locks | set(resolved)):
         key = (name, version)
-        how: Found = "pinned" if key in pins else "resolved"
+        how: Found = "locked" if key in locks else "pinned" if key in pins else "resolved"
         if key in found:
             if found[key].found in {None, "syft"}:
                 found[key] = found[key].model_copy(update={"found": how})
@@ -67,6 +72,25 @@ def merge(
             found=how,
         )
     return tuple(sorted(found.values(), key=lambda p: (p.name, p.version)))
+
+
+def not_locked(
+    read: RequirementsRead, deploy: Mapping[str, list[str]], names: set[str]
+) -> tuple[RequirementsRead, dict[str, list[str]]]:
+    """The requirement lines and deploy installs naming a package no lockfile has: what is left
+    to resolve when the project locks its packages (ADR 0024)."""
+
+    def keep(line: str) -> bool:
+        try:
+            return str(canonicalize_name(Requirement(line).name)) not in names
+        except InvalidRequirement:
+            return True
+
+    roots = {
+        root: kept for root, lines in read.roots.items() if (kept := list(filter(keep, lines)))
+    }
+    rest = {f: kept for f, reqs in deploy.items() if (kept := list(filter(keep, reqs)))}
+    return replace(read, roots=roots), rest
 
 
 @dataclass(frozen=True, slots=True)

@@ -62,7 +62,11 @@ install.
 - **Complete lockfiles and given SBOMs are read as they are.** A lockfile that lists every
   installed package (`poetry.lock`, `Pipfile.lock`, `uv.lock`, or a requirements file in which
   every resolved package is pinned) is the inventory, with no resolution. A given SBOM stays the
-  whole inventory, as it is today.
+  whole inventory, as it is today. Only lockfiles at the repository's root count, as for
+  requirements files. Every locked package counts, whatever its group or markers. A package
+  locked from outside an index (Git, a folder) has no PyPI version, so it is noted and skipped.
+  A requirement line or deploy-file install naming a package the lock lacks is still resolved,
+  since the lock is no record of it (decided 16 December 2026).
 - **Deploy files add requirements.** A `pip install` that a deploy file runs (ADR 0023's files:
   a Dockerfile `RUN`, a Procfile release line, a shell script) adds its packages to the
   requirements to resolve. healthchecks installs uWSGI this way.
