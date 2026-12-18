@@ -147,9 +147,14 @@ def test_cache_points_mark_their_message() -> None:
     turns = (Message("user", "stable context"), Message("user", "the question"))
     claude, seen = _claude(httpx2.Response(200, json=_message()))
     claude.complete(_request(messages=turns, cache_points=(0,)))
-    first, second = _body(seen[0])["messages"]
+    body = _body(seen[0])
+    first, second = body["messages"]
     assert first["content"][0]["cache_control"] == {"type": "ephemeral"}
     assert "cache_control" not in second["content"][0]
+    # the shared prefix (tools, then system) is cached too, so the next conversation reads it
+    assert body["system"] == [
+        {"type": "text", "text": _request().system, "cache_control": {"type": "ephemeral"}}
+    ]
 
 
 def test_tools_are_strict_with_automatic_choice_and_calls_come_back() -> None:

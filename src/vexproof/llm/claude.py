@@ -97,7 +97,7 @@ class ClaudeTransport:
         params: dict[str, Any] = {
             "model": self._model,
             "max_tokens": request.max_output_tokens,
-            "system": request.system,
+            "system": _system(request),
             "messages": _messages(request),
         }
         output_config: dict[str, Any] = {}
@@ -129,6 +129,15 @@ class ClaudeTransport:
 
 
 _THINKING = frozenset({"thinking", "redacted_thinking"})
+
+
+def _system(request: ModelRequest) -> str | list[dict[str, Any]]:
+    """The system prompt. A request with cache points also caches the prefix that ends with it,
+    tools then system, which every conversation for the same purpose shares: the next loop reads
+    it instead of writing it again. It is never part of a recording's key."""
+    if not request.cache_points:
+        return request.system
+    return [{"type": "text", "text": request.system, "cache_control": {"type": "ephemeral"}}]
 
 
 def _messages(request: ModelRequest) -> list[dict[str, Any]]:
