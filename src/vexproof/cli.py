@@ -649,6 +649,13 @@ def bench_command(
         bool,
         typer.Option("--model/--no-model", help="Ask the model to pick functions (costs money)"),
     ] = False,
+    investigate: Annotated[
+        bool,
+        typer.Option(
+            "--investigate/--no-investigate",
+            help="With --model: let the model investigate targets with no candidate path",
+        ),
+    ] = True,
     release: Annotated[
         bool, typer.Option(help="Allow a held-out run: the release evaluation only (HELD-OUT.md)")
     ] = False,
@@ -681,6 +688,8 @@ def bench_command(
         )
         raise typer.Exit(code=2)
     settings = Settings()
+    if not investigate:
+        settings = settings.model_copy(update={"trace_investigate": False})
     pin_file = None if live_osv else osv_snapshot or dataset / "labels" / "osv-snapshot.yaml"
     if pin_file and not pin_file.is_file():
         console.print(
@@ -755,7 +764,9 @@ def _bench_scan(
     rescan: bool,
 ) -> dict[str, object]:
     """The project's scan at its pinned commit, from `folder` if saved there before."""
-    kind = "model" if model else "no-model"
+    kind = "no-model"
+    if model:
+        kind = "model" if settings.trace_investigate else "model-no-investigate"
     path = folder / f"{project.name}-{project.commit[:12]}-{kind}-{advisories.tag}.json"
     if path.is_file() and not rescan:
         data: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))

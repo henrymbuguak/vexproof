@@ -178,3 +178,14 @@ def test_bench_reads_the_dataset_labels(tmp_path: Path) -> None:
     )
     assert again.exit_code == 0, again.output
     assert "labels (" not in again.output
+
+
+def test_bench_without_the_investigation_reads_its_own_scans(tmp_path: Path) -> None:
+    """`--model --no-investigate` keeps its scans apart from `--model` ones, to compare the two."""
+    dataset, scans = _dataset(tmp_path, [])
+    saved = scans / f"shop-{COMMIT[:12]}-no-model-osv-{SHA[:12]}.json"
+    saved.rename(scans / f"shop-{COMMIT[:12]}-model-no-investigate-osv-{SHA[:12]}.json")
+    args = ["bench", str(dataset), "--scans", str(scans), "--project", "shop", "--model"]
+    result = CliRunner().invoke(cli.app, [*args, "--no-investigate"], terminal_width=200)
+    assert result.exit_code == 0, result.output
+    assert "3 clears in 1 independent groups" in " ".join(result.output.split())

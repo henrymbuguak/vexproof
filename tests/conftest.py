@@ -30,6 +30,7 @@ def _no_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VEXPROOF_TRACE_MAX_TURNS", "12")
     monkeypatch.setenv("VEXPROOF_TRACE_MAX_INPUT_TOKENS", "150000")
     monkeypatch.setenv("VEXPROOF_TRACE_MAX_SECONDS", "300")
+    monkeypatch.setenv("VEXPROOF_TRACE_INVESTIGATE", "true")
 
 
 @pytest.fixture(autouse=True)
