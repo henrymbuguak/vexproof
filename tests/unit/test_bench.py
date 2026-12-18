@@ -398,3 +398,51 @@ def test_runs_that_record_no_packages_check_every_clear() -> None:
     )
     assert len(result.clears) == 1
     assert result.unobserved == ()
+
+
+def test_reachable_verdicts_and_open_alerts_are_read_against_the_labels(tmp_path: Path) -> None:
+    """False alarms (reported reachable, labelled not-reachable), split by whether a model judged
+    the path, and misses (open, labelled reachable), split by whether a verified pick exists."""
+    project = bench.BenchProject("shop", "https://github.com/o/shop", "a" * 40, "tuning", "hand")
+    labels = bench.load_labels(
+        _labels_file(
+            tmp_path,
+            [
+                _row("GHSA-hit", "reachable"),
+                _row("GHSA-judged", "not-reachable"),
+                _row("GHSA-certain", "not-reachable"),
+                _row("GHSA-picked", "reachable"),
+                _row("GHSA-bare", "reachable"),
+            ],
+        )
+    )
+    findings = (
+        finding("GHSA-hit", verdict=Verdict.AFFECTED),
+        finding("GHSA-judged", verdict=Verdict.AFFECTED, reviewed=True),
+        finding("GHSA-certain", verdict=Verdict.AFFECTED),
+        finding("GHSA-picked", picks=("PIL.Image.open",)),
+        finding("GHSA-bare"),
+    )
+    check = bench.check_labels(findings, labels or ())
+    assert check.affected_reachable == 1
+    assert [f.advisory.id for f in check.open_reachable] == ["GHSA-picked", "GHSA-bare"]
+    result = bench.score(
+        "tuning",
+        [bench.score_project(project, ScanRecord(findings=findings), (_observation(()),), labels)],
+    )
+    text = bench.render_markdown(result)
+    assert "| Reported reachable, labelled reachable (shop) | 1 |" in text
+    assert (
+        "| Reported reachable, labelled not-reachable (shop) "
+        "| 2 (1 on reviewed hops, 1 on certain ones) |"
+    ) in text
+    assert "| Open, labelled reachable (shop) | 2 (1 with a verified pick) |" in text
+    data = bench.to_json(result)
+    assert data["affected_reachable"] == 1
+    assert data["false_alarms"] == [
+        {"project": "shop", "advisory": "GHSA-judged", "package": "pillow", "reviewed": True},
+        {"project": "shop", "advisory": "GHSA-certain", "package": "pillow", "reviewed": False},
+    ]
+    assert [(m["advisory"], m["picked"]) for m in data["open_reachable"]] == [
+        ("GHSA-picked", True), ("GHSA-bare", False)
+    ]  # fmt: skip

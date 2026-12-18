@@ -167,6 +167,7 @@ def test_bench_reads_the_dataset_labels(tmp_path: Path) -> None:
     text = " ".join(result.output.split())
     assert "labelled reachable shop GHSA-bad in pillow" in text
     assert "labels (1 projects): 1 of 3 clears labelled not-reachable, 1 labelled reachable" in text
+    assert "reachable verdicts: 0 labelled reachable, 0 labelled not-reachable" in text
     assert "## Labels" in out.read_text()
     # another folder, as a held-out release passes the sealed labels
     elsewhere = tmp_path / "sealed"

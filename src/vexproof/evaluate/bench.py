@@ -218,6 +218,8 @@ class LabelCheck:
     open_not_reachable: int  # open alerts labelled not-reachable: clears still to be had
     affected_not_reachable: tuple[Finding, ...]  # reported reachable, labelled not-reachable
     not_raised: tuple[Label, ...]  # labels in scope that match no alert of the scan
+    affected_reachable: int = 0  # reported reachable, labelled reachable
+    open_reachable: tuple[Finding, ...] = ()  # left open, labelled reachable: paths still to find
 
     @property
     def missed_reachable(self) -> tuple[Label, ...]:
@@ -245,6 +247,8 @@ def check_labels(findings: Sequence[Finding], labels: Sequence[Label]) -> LabelC
     undecided: list[Finding] = []
     open_not_reachable = 0
     affected_not_reachable: list[Finding] = []
+    affected_reachable = 0
+    open_reachable: list[Finding] = []
     raised: set[str] = set()
     for f in findings:
         matched = {
@@ -261,8 +265,12 @@ def check_labels(findings: Sequence[Finding], labels: Sequence[Label]) -> LabelC
                 undecided.append(f)
         elif f.verdict is None and value == "not-reachable":
             open_not_reachable += 1
+        elif f.verdict is None and value == "reachable":
+            open_reachable.append(f)
         elif f.verdict is Verdict.AFFECTED and value == "not-reachable":
             affected_not_reachable.append(f)
+        elif f.verdict is Verdict.AFFECTED and value == "reachable":
+            affected_reachable += 1
     not_raised = tuple(
         label
         for label in labels
@@ -276,6 +284,8 @@ def check_labels(findings: Sequence[Finding], labels: Sequence[Label]) -> LabelC
         open_not_reachable,
         tuple(affected_not_reachable),
         not_raised,
+        affected_reachable,
+        tuple(open_reachable),
     )
 
 
@@ -348,6 +358,16 @@ class BenchResult:
     def missed_reachable(self) -> tuple[tuple[str, Label], ...]:
         """Advisories labelled reachable that the scan never raised."""
         return tuple((name, lb) for name, check in self.labelled for lb in check.missed_reachable)
+
+    @property
+    def false_alarms(self) -> tuple[tuple[str, Finding], ...]:
+        """Alerts reported reachable that the labels say are not: the safe direction, but noise."""
+        return tuple((n, f) for n, check in self.labelled for f in check.affected_not_reachable)
+
+    @property
+    def open_reachable(self) -> tuple[tuple[str, Finding], ...]:
+        """Alerts left open that the labels say are reachable: the paths still to find."""
+        return tuple((n, f) for n, check in self.labelled for f in check.open_reachable)
 
     @property
     def sound(self) -> bool:
@@ -434,7 +454,31 @@ def _label_rows(result: BenchResult) -> list[str]:
         f"| {len(result.labelled_reachable)} |",
         f"| Advisories labelled reachable that no alert raised ({names}) "
         f"| {len(result.missed_reachable)} |",
+        f"| Reported reachable, labelled reachable ({names}) "
+        f"| {sum(check.affected_reachable for _, check in result.labelled)} |",
+        f"| Reported reachable, labelled not-reachable ({names}) | {_alarms(result)} |",
+        f"| Open, labelled reachable ({names}) | {_misses(result)} |",
     ]
+
+
+def reviewed(finding: Finding) -> bool:
+    """A path that rests on a model's judgment of uncertain hops, not on certain hops alone."""
+    return finding.evidence is not None and finding.evidence.chain_model is not None
+
+
+def picked(finding: Finding) -> bool:
+    return finding.evidence is not None and bool(finding.evidence.vulnerable_symbols)
+
+
+def _alarms(result: BenchResult) -> str:
+    alarms = [f for _, f in result.false_alarms]
+    by_model = sum(reviewed(f) for f in alarms)
+    return f"{len(alarms)} ({by_model} on reviewed hops, {len(alarms) - by_model} on certain ones)"
+
+
+def _misses(result: BenchResult) -> str:
+    misses = [f for _, f in result.open_reachable]
+    return f"{len(misses)} ({sum(picked(f) for f in misses)} with a verified pick)"
 
 
 def _label_section(result: BenchResult) -> list[str]:
@@ -584,6 +628,25 @@ def to_json(result: BenchResult) -> dict[str, Any]:
         "labelled_reachable_clears": [f"{n}:{f.advisory.id}" for n, f in result.labelled_reachable],
         "missed_reachable": [
             f"{n}:{lb.advisory}:{lb.package}" for n, lb in result.missed_reachable
+        ],
+        "affected_reachable": sum(check.affected_reachable for _, check in result.labelled),
+        "false_alarms": [
+            {
+                "project": n,
+                "advisory": f.advisory.id,
+                "package": f.package.name,
+                "reviewed": reviewed(f),
+            }
+            for n, f in result.false_alarms
+        ],
+        "open_reachable": [
+            {
+                "project": n,
+                "advisory": f.advisory.id,
+                "package": f.package.name,
+                "picked": picked(f),
+            }
+            for n, f in result.open_reachable
         ],
         "group_upper_bound": result.group_bound,
         "clear_upper_bound": result.clear_bound,
