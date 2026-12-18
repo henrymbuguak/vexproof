@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import openai
@@ -560,14 +561,82 @@ def test_meta_reports_truncation_as_max_tokens() -> None:
     assert chat.complete(_request()).stop_reason == "max_tokens"
 
 
-def test_meta_refuses_tools_and_schemaless_requests_without_calling() -> None:
+def test_meta_refuses_schemaless_requests_without_calling() -> None:
     meta, seen = _meta()
-    tool = ToolSpec("search", "find a path", {"type": "object"})
-    with pytest.raises(ModelError, match="does not support tool calls"):
-        meta.complete(dataclasses.replace(_request(), tools=(tool,)))
     with pytest.raises(ModelError, match="needs a response schema"):
         meta.complete(dataclasses.replace(_request(), schema={}))
     assert seen == []
+
+
+_SEARCH = ToolSpec(
+    "search",
+    "find a path",
+    {
+        "type": "object",
+        "properties": {"avoid": {"type": "array", "items": {"type": "string"}}},
+        "required": ["avoid"],
+        "additionalProperties": False,
+    },
+    frozenset({"search_again"}),
+)
+
+
+def _tool_request() -> ModelRequest:
+    return ModelRequest(
+        purpose="trace_path",
+        prompt_version="t.v1",
+        system="system",
+        messages=(
+            Message("user", "start"),
+            Message("assistant", '{"tool": "search", "input": {"avoid": []}}'),
+            Message(
+                "user",
+                "",
+                blocks=({"type": "tool_result", "tool_use_id": "call-1", "content": "none"},),
+            ),
+        ),
+        tools=(_SEARCH,),
+    )
+
+
+def _with_text(body: dict[str, Any], text: str, api: Api) -> dict[str, Any]:
+    body = json.loads(json.dumps(body))
+    if api == "chat":
+        body["choices"][0]["message"]["content"] = text
+    else:
+        body["output"][0]["content"][0]["text"] = text
+    return body
+
+
+@pytest.mark.parametrize("api", ["responses", "chat"])
+def test_meta_emulates_tool_calls_as_one_structured_answer(api: Api) -> None:
+    body = RESPONSES_BODY if api == "responses" else CHAT_BODY
+    reply = '{"reply": "search_again", "avoid": "x.y"}'
+    meta, seen = _meta(httpx2.Response(200, json=_with_text(body, reply, api)), api=api)
+    response = meta.complete(_tool_request())
+    assert response.stop_reason == "tool_use"
+    assert [(c.id, c.name, c.input) for c in response.tool_calls] == [
+        ("call-3", "search", {"avoid": ["x.y"]})
+    ]
+    sent = json.loads(seen[0].content)
+    if api == "responses":
+        system, turns, schema = sent["instructions"], sent["input"], sent["text"]["format"]
+    else:
+        system, turns = sent["messages"][0]["content"], sent["messages"][1:]
+        schema = sent["response_format"]["json_schema"]
+    assert "tools" not in sent
+    assert "- search: find a path" in system
+    assert schema["name"] == "ToolCall"
+    assert schema["schema"]["properties"]["tool"]["enum"] == ["search"]
+    assert turns[-1] == {"role": "user", "content": "[result of call-1]\nnone"}
+
+
+def test_meta_returns_a_reply_that_is_not_json_without_a_call() -> None:
+    body = _with_text(RESPONSES_BODY, "Let me think about it.", "responses")
+    meta, _ = _meta(httpx2.Response(200, json=body))
+    response = meta.complete(_tool_request())
+    assert response.tool_calls == ()
+    assert response.text == "Let me think about it."
 
 
 def test_meta_retries_transient_errors() -> None:

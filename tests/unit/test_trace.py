@@ -7,17 +7,40 @@ import pytest
 from tests.codebase import FRAME, build
 from tests.llm_fakes import Reply, ScriptedTransport, scripted_stack, tool_reply
 from vexproof.evidence.paths import registry_edges
-from vexproof.evidence.trace import MAX_STEPS, PROMPT_VERSION, TOOL_PROMPT_VERSION, Tracer
+from vexproof.evidence.trace import MAX_STEPS, PROMPT_VERSION, Tracer
 from vexproof.llm.recording import Mode
-from vexproof.llm.types import BudgetExceededError, ModelError, ModelRequest
+from vexproof.llm.types import BudgetExceededError, ModelError, ModelRequest, ModelResponse
 from vexproof.static.codeindex import CodeIndex
 
 # A library edit that removes the registry, so reaching `frame` needs an uncertain hop.
 NO_REGISTRY = "PIL/IcoPlugin.py"
 
 
-def _act(action: str, **fields: object) -> dict[str, object]:
-    return {"action": action, "avoid": [], "through": [], "symbol": "", "reason": "r", **fields}
+_FIELDS = {
+    "accept": ("reason",),
+    "search": ("avoid", "through", "reason"),
+    "callers": ("symbol",),
+    "source": ("symbol",),
+    "give_up": ("reason",),
+}
+_DEFAULTS: dict[str, object] = {"avoid": [], "through": [], "symbol": "", "reason": "r"}
+
+
+def _act(action: str, **fields: object) -> ModelResponse:
+    """A reply calling one tool, with every field the tool takes."""
+    given = {k: fields.get(k, _DEFAULTS[k]) for k in _FIELDS[action]}
+    return tool_reply((action, given))
+
+
+def _said(request: ModelRequest) -> str:
+    """Everything the request shows the model: messages and tool results."""
+    parts = []
+    for message in request.messages:
+        parts.append(message.content)
+        parts += [
+            str(b.get("content", "")) for b in message.blocks if b.get("type") == "tool_result"
+        ]
+    return "\n".join(parts)
 
 
 @pytest.fixture
@@ -81,11 +104,11 @@ def test_model_accepts_after_looking(loose_index: CodeIndex, tmp_path: Path) -> 
     assert outcome.note == "process receives IcoFile objects"
     first, last = live.requests[0], live.requests[-1]
     assert (first.purpose, first.prompt_version) == ("trace_path", PROMPT_VERSION)
-    assert "POSSIBLE shop.views.process" not in first.user  # the start is marked "start"
-    assert "POSSIBLE PIL.IcoPlugin.IcoFile.frame" in first.user
-    assert "certain  PIL.IcoPlugin.IcoFile.getimage line 12" in last.user  # callers listing
-    assert "def process(obj):" in last.user
-    assert "unknown function" in last.user
+    assert "POSSIBLE shop.views.process" not in _said(first)  # the start is marked "start"
+    assert "POSSIBLE PIL.IcoPlugin.IcoFile.frame" in _said(first)
+    assert "certain  PIL.IcoPlugin.IcoFile.getimage line 12" in _said(last)  # callers listing
+    assert "def process(obj):" in _said(last)
+    assert "unknown function" in _said(last)
 
 
 def test_model_searches_around_a_wrong_hop(loose_index: CodeIndex, tmp_path: Path) -> None:
@@ -100,8 +123,7 @@ def test_model_searches_around_a_wrong_hop(loose_index: CodeIndex, tmp_path: Pat
     assert outcome.path is None
     assert outcome.reviewed
     assert outcome.note.startswith("model found no plausible path: nothing in the project")
-    assert "There is no current candidate path." in live.requests[1].user
-    assert "no verified path with those constraints" in live.requests[1].user
+    assert "no verified path with those constraints" in _said(live.requests[1])
 
 
 def test_review_limits_and_errors(loose_index: CodeIndex, tmp_path: Path) -> None:
@@ -124,14 +146,14 @@ def test_review_limits_and_errors(loose_index: CodeIndex, tmp_path: Path) -> Non
 
 def test_accepting_nothing_is_not_accepting(loose_index: CodeIndex, tmp_path: Path) -> None:
     def script(request: ModelRequest) -> Reply:
-        if "There is no current candidate path." in request.user:
+        if "no verified path with those constraints" in _said(request):
             return _act("accept")
         return _act("search", avoid=["shop.views.process"])
 
     stack, live = scripted_stack(script, tmp_path)
     outcome = Tracer(loose_index, registry_edges(loose_index), stack.caller).trace(FRAME)
     assert outcome.path is None
-    assert "there is no current path to accept" in live.requests[2].user
+    assert "there is no current path to accept" in _said(live.requests[2])
 
 
 def test_one_answer_per_function(loose_index: CodeIndex, tmp_path: Path) -> None:
@@ -173,42 +195,6 @@ def test_applying_reviewed_and_missing_paths(loose_index: CodeIndex, tmp_path: P
     assert apply_trace(bare, FRAME, unreviewed, None) is bare
 
 
-@pytest.mark.parametrize(
-    ("reply", "expected"),
-    [
-        ({"action": "accept"}, ("accept", [], [], "", "")),  # empty fields left out
-        (
-            {"name": "search", "arguments": {"avoid": "x.y", "through": None}},
-            ("search", ["x.y"], [], "", ""),
-        ),  # tool-call shape, a string for a list
-        ({"TraceAction": {"tool": "Give Up", "explanation": "no"}}, ("give_up", [], [], "", "no")),
-        ({"action": "callers", "target": "a.b", "extra": 1}, ("callers", [], [], "a.b", "")),
-        # what Muse Spark Open actually sent
-        ({"action": "avoid", "reason": "a QuerySet"}, ("search", [], [], "", "a QuerySet")),
-        ({"reply": "search_again", "avoid": ["x"]}, ("search", ["x"], [], "", "")),
-        ({"decision": "Reject"}, ("give_up", [], [], "", "")),
-    ],
-)
-def test_review_replies_in_other_shapes(
-    reply: dict[str, object], expected: tuple[object, ...]
-) -> None:
-    from vexproof.evidence.trace import TraceAction
-
-    act = TraceAction.model_validate(reply)
-    assert (act.action, act.avoid, act.through, act.symbol, act.reason) == expected
-
-
-def test_unknown_actions_still_fail_and_say_what_came_back(tmp_path: Path) -> None:
-    from vexproof.evidence.trace import TraceAction
-    from vexproof.llm.types import ModelOutputInvalidError
-
-    stack, _ = scripted_stack(
-        [{"action": "dance"}, {"action": "dance", "reason": "again"}], tmp_path
-    )
-    with pytest.raises(ModelOutputInvalidError, match=r"the reply began '\{\"action\": \"dance\""):
-        stack.caller.ask(TraceAction, purpose="t", prompt_version="t.v1", system="s", user="u")
-
-
 def test_avoiding_the_target_means_avoiding_its_caller(
     loose_index: CodeIndex, tmp_path: Path
 ) -> None:
@@ -217,7 +203,7 @@ def test_avoiding_the_target_means_avoiding_its_caller(
     )
     Tracer(loose_index, registry_edges(loose_index), stack.caller).trace(FRAME)
     # the only route went through shop.views.process, now avoided: no path is left
-    assert "no verified path with those constraints" in live.requests[1].user
+    assert "no verified path with those constraints" in _said(live.requests[1])
 
 
 def test_an_approved_hop_is_reused_by_later_paths(tmp_path: Path) -> None:
@@ -255,11 +241,11 @@ def test_avoids_accumulate_during_a_review(loose_index: CodeIndex, tmp_path: Pat
         tmp_path,
     )
     Tracer(loose_index, registry_edges(loose_index), stack.caller).trace(FRAME)
-    assert "search(avoid+=[], through=" in live.requests[2].user
-    assert live.requests[2].user.count("no verified path with those constraints") == 2
+    # the second search keeps the first one's avoid, so it finds no path either
+    assert _said(live.requests[2]).count("no verified path with those constraints") == 2
 
 
-# --- native tool calls (Claude) ----------------------------------------------------------------
+# --- the conversation ----------------------------------------------------------------
 
 
 def _tools(
@@ -289,7 +275,7 @@ def test_tool_review_is_one_growing_conversation(loose_index: CodeIndex, tmp_pat
     assert outcome.note == "process receives IcoFile objects"
     assert len(live.requests) == 3
     first = live.requests[0]
-    assert first.prompt_version == TOOL_PROMPT_VERSION
+    assert first.prompt_version == PROMPT_VERSION
     assert [t.name for t in first.tools] == ["accept", "search", "callers", "source", "give_up"]
     assert "POSSIBLE PIL.IcoPlugin.IcoFile.frame" in first.messages[0].content
     assert first.messages[0].content.endswith("Call one tool.")
