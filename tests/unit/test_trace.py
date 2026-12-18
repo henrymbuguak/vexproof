@@ -276,7 +276,9 @@ def test_tool_review_is_one_growing_conversation(loose_index: CodeIndex, tmp_pat
     assert len(live.requests) == 3
     first = live.requests[0]
     assert first.prompt_version == PROMPT_VERSION
-    assert [t.name for t in first.tools] == ["accept", "search", "callers", "source", "give_up"]
+    assert [t.name for t in first.tools] == [
+        "accept", "search", "callers", "source", "propose_edge", "give_up"
+    ]  # fmt: skip
     assert "POSSIBLE PIL.IcoPlugin.IcoFile.frame" in first.messages[0].content
     assert first.messages[0].content.endswith("Call one tool.")
     for before, after in zip(live.requests, live.requests[1:], strict=False):

@@ -7,9 +7,10 @@
 3. Otherwise a model reviews it in a short loop: accept (saying why each uncertain hop is
    plausible), search again around a wrong hop (`avoid`) or along a known route (`through`), or
    look at `callers` and `source`. Whatever path it accepts is verified again; the model can
-   steer the search, never invent a hop. On Claude each step is a native tool call in one
-   conversation that only grows, so earlier turns are read from the prompt cache; transports
-   without tool calls (Muse Spark today) send one JSON action per request instead.
+   steer the search, never invent a hop. It can also propose a typed edge (a signal receiver, a
+   registry entry) that the call index cannot see; code checks it (`edges.py`) before the search
+   may use it. Each step is a tool call in one conversation that only grows, so earlier turns
+   are read from the prompt cache (native on Claude, emulated for other transports).
 
 Requests depend only on the target and the evidence shown, never on the advisory, so findings
 that share a vulnerable function share answers, and recordings replay across runs.
@@ -24,6 +25,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from vexproof.evidence.edges import KINDS, EdgeProposal, TypedEdge, check_edge
 from vexproof.evidence.paths import (
     SearchResult,
     Step,
@@ -37,7 +39,7 @@ from vexproof.llm.types import BudgetExceededError, Message, ModelError, ToolSpe
 from vexproof.prompts import load_prompt
 from vexproof.static.codeindex import CodeIndex, Scope
 
-PROMPT_VERSION = "trace_path.v4"  # tool calls in one growing conversation (ADR 0014)
+PROMPT_VERSION = "trace_path.v5"  # v4 (ADR 0014) plus typed edges (ADR 0016)
 PURPOSE = "trace_path"
 MAX_STEPS = 12
 MAX_OUTPUT_TOKENS = 16_000
@@ -50,11 +52,15 @@ class TraceAction(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["accept", "search", "callers", "source", "give_up"]
+    action: Literal["accept", "search", "callers", "source", "propose_edge", "give_up"]
     avoid: list[str] = Field(default_factory=list)
     through: list[str] = Field(default_factory=list)
     symbol: str = ""
     reason: str = ""
+    kind: str = ""
+    file: str = ""
+    name: str = ""
+    target: str = ""
 
 
 _NAMES = {"type": "array", "items": {"type": "string"}}
@@ -70,17 +76,18 @@ _ALIASES = {
     "give_up": ["reject", "giveup", "stop", "no_path", "none", "unreachable"],
     "callers": ["find_callers", "who_calls", "list_callers", "caller"],
     "source": ["read", "show", "show_source", "view", "inspect", "code"],
+    "propose_edge": ["propose", "add_edge", "edge", "typed_edge", "connect"],
 }  # fmt: skip
 
 
-def _tool(name: str, description: str, **properties: dict[str, Any]) -> ToolSpec:
+def _tool(tool: str, description: str, **properties: dict[str, Any]) -> ToolSpec:
     schema = {
         "type": "object",
         "properties": properties,
         "required": list(properties),
         "additionalProperties": False,
     }
-    return ToolSpec(name, description, schema, frozenset(_ALIASES.get(name, ())))
+    return ToolSpec(tool, description, schema, frozenset(_ALIASES.get(tool, ())))
 
 
 TOOLS = (
@@ -107,6 +114,18 @@ TOOLS = (
         "source",
         "Show a function's code.",
         symbol={"type": "string", "description": "a qualified name"},
+    ),
+    _tool(
+        "propose_edge",
+        "Propose a call the framework makes by declaration, which the search cannot see. "
+        "`signal`: `file` connects the receiver `name` to a signal (@receiver or .connect); the "
+        "edge runs from wherever loaded code sends that signal. `registry`: `file` registers "
+        "`target` under the key `name` in a dict; the edge runs from wherever loaded code reads "
+        "that entry. Code checks the edge; if it holds, the search runs again with it.",
+        kind={"type": "string", "enum": list(KINDS)},
+        file={"type": "string", "description": "the file that registers it, as shown, or a module"},
+        name={"type": "string", "description": "the receiver as written there, or the key"},
+        target={"type": "string", "description": "qualified name the edge leads to"},
     ),
     _tool("give_up", "No plausible path exists. Ends the review.", reason=_REASON),
 )
@@ -271,31 +290,55 @@ class Tracer:
                 return "the path no longer verifies"
             for hop in _uncertain(again):
                 self._approved.setdefault(hop, act.reason.strip()[:300])
-            return TraceOutcome(again, True, act.reason.strip())
+            routes = route_notes(again, self._index)
+            return TraceOutcome(again, True, act.reason.strip() + "".join(f"; {r}" for r in routes))
         if act.action == "give_up":
             return TraceOutcome(
                 None, True, f"model found no plausible path: {act.reason.strip()}", review.current
             )
         if act.action == "search":
             review.avoided |= _avoid(act.avoid, target, review.current)
-            result = find_path(
-                target,
-                self._index,
-                self._extra,
-                avoid=review.avoided,
-                through=[t for t in act.through if t != target.qualname],
-                trusted=set(self._approved),
-            )
-            review.current = result.path
-            if result.path is not None:
-                return "new candidate path:\n" + "\n".join(self._path_lines(result.path))
-            return "no verified path with those constraints" + (
-                f" ({result.rejected[-1]})" if result.rejected else ""
-            )
+            return self._search(target, review, act.through)
+        if act.action == "propose_edge":
+            proposal = EdgeProposal(act.kind, act.file, act.name, act.target)
+            checked = check_edge(proposal, self._index)
+            if isinstance(checked, str):
+                return f"edge rejected: {checked}"
+            self._add_edges(checked)
+            notes = "\n".join(f"- {e.note}" for e in checked)
+            return f"edge verified:\n{notes}\n" + self._search(target, review, [])
         if act.action == "callers":
             return self._callers(act.symbol)
         source = self._index.source(act.symbol)
         return f"<code>\n{source}\n</code>" if source else "unknown function"
+
+    def _search(self, target: Scope, review: _Review, through: list[str]) -> str:
+        result = find_path(
+            target,
+            self._index,
+            self._extra,
+            avoid=review.avoided,
+            through=[t for t in through if t != target.qualname],
+            trusted=set(self._approved),
+        )
+        review.current = result.path
+        if result.path is not None:
+            return "new candidate path:\n" + "\n".join(self._path_lines(result.path))
+        return "no verified path with those constraints" + (
+            f" ({result.rejected[-1]})" if result.rejected else ""
+        )
+
+    def _add_edges(self, edges: list[TypedEdge]) -> None:
+        """Verified edges join the search for every later target: they are facts about the code."""
+        with self._guard:
+            for edge in edges:
+                key = (edge.caller.qualname, edge.line, edge.callee.qualname)
+                if key in self._index.rule_edges:
+                    continue
+                self._index.rule_edges[key] = (edge.rule, edge.note)
+                self._extra.setdefault(edge.callee.qualname, []).append(
+                    (edge.caller, edge.line, edge.rule)
+                )
 
     def _callers(self, symbol: str) -> str:
         scope = self._index.scope(symbol)
@@ -335,6 +378,8 @@ class Tracer:
         lines = ["<code>"]
         for i, hop in enumerate(path.hops):
             mark = "start" if i == 0 else ("certain" if hop.certain else "POSSIBLE")
+            if hop.via.endswith("_edge"):
+                mark = hop.via.removesuffix("_edge")  # a typed edge the model proposed
             if mark == "POSSIBLE" and (
                 (path.hops[i - 1].symbol, path.hops[i - 1].line, hop.symbol) in self._approved
             ):

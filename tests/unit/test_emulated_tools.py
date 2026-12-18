@@ -41,9 +41,9 @@ def test_the_tools_join_the_system_prompt_and_the_schema() -> None:
     assert "- give_up: No plausible path exists. Ends the review." in system
     schema = emulated_tools.schema(request)
     assert schema["properties"]["tool"]["enum"] == [
-        "accept", "search", "callers", "source", "give_up"
+        "accept", "search", "callers", "source", "propose_edge", "give_up"
     ]  # fmt: skip
-    assert len(schema["properties"]["input"]["anyOf"]) == 5
+    assert len(schema["properties"]["input"]["anyOf"]) == 6
     assert schema["additionalProperties"] is False
 
 
