@@ -84,9 +84,14 @@ def _action(finding: Finding) -> str:
 
 def _path_notes(finding: Finding, ranked: Ranked) -> str:
     chain = finding.evidence.call_chain if finding.evidence else ()
-    steps = " -> ".join(f"{h.symbol} ({h.file}:{h.line})" for h in chain)
+    steps = " -> ".join(f"{h.symbol} ({h.file}:{h.line}{_edge_kind(h.via)})" for h in chain)
     urgency = "fix now" if ranked.tier is Tier.FIX_NOW else "fix soon"
     return f"{ranked.reasons[0]}. Priority: {urgency}. Call path: {steps}"
+
+
+def _edge_kind(via: str) -> str:
+    """A typed edge the verifier checked (ADR 0016) names its kind: `, signal edge`."""
+    return f", {via.removesuffix('_edge')} edge" if via.endswith("_edge") else ""
 
 
 def _clip(text: str) -> str:

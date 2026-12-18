@@ -1,6 +1,6 @@
 # ADR 0016: Typed edges: one check per edge kind, added as code
 
-**Status:** proposed · **Date:** 2026-11-18 · See `docs/design.md`, "Typed edges (use 3)"
+**Status:** accepted (2026-12-18) · **Date:** 2026-11-18, implemented 2026-12-18 (signals and registries, `evidence/edges.py`) · See `docs/design.md`, "Typed edges (use 3)"
 
 ## Context
 Frameworks connect code by declaration rather than by call: signal receivers, plugin registries,

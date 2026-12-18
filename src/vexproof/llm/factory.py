@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 import openai
 
-from vexproof.llm.budget import BudgetTransport
+from vexproof.llm.budget import BudgetTransport, TargetBudget
 from vexproof.llm.claude import ClaudeTransport, list_claude_models
 from vexproof.llm.meta import MetaTransport
 from vexproof.llm.pricing import price_lookup
@@ -37,6 +37,7 @@ class ModelConfig:
     # flat USD per million tokens, for every model; both unset: the list prices in pricing.py
     price_input_per_m: float | None = None
     price_output_per_m: float | None = None
+    target_budget: TargetBudget = field(default_factory=TargetBudget)  # per target's trace loop
 
     @property
     def local(self) -> bool:
@@ -55,6 +56,7 @@ class ModelStack:
     budget: BudgetTransport
     workers: int = 4
     prices: str = ""  # where the prices in usage reports come from
+    target_budget: TargetBudget = field(default_factory=TargetBudget)
 
     @property
     def label(self) -> str:
@@ -82,7 +84,13 @@ def build_stack(config: ModelConfig, live: Transport | None = None) -> ModelStac
     price_of, prices = price_lookup(config.price_input_per_m, config.price_output_per_m)
     budget = BudgetTransport(recorder, config.max_tokens, price_of)
     caller = StructuredCaller(budget, effort=config.effort)
-    return ModelStack(caller=caller, budget=budget, workers=config.workers, prices=prices)
+    return ModelStack(
+        caller=caller,
+        budget=budget,
+        workers=config.workers,
+        prices=prices,
+        target_budget=config.target_budget,
+    )
 
 
 def list_models(

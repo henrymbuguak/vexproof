@@ -314,9 +314,30 @@ def test_review_uses_a_verified_edge_and_later_targets_reuse_it(
     assert len(live.requests) == 4
 
 
-def test_without_the_edge_the_receiver_has_no_path(index: CodeIndex, tmp_path: Path) -> None:
-    stack, live = scripted_stack([], tmp_path)
-    outcome = Tracer(index, {}, stack.caller).trace("django.contrib.auth.vulnerable.helper")
+def test_without_the_edge_the_receiver_has_no_path(index: CodeIndex) -> None:
+    outcome = Tracer(index, {}, None).trace("django.contrib.auth.vulnerable.helper")
     assert outcome.path is None
     assert outcome.note == "no call path from your code was found (searched by name)"
-    assert live.requests == []
+
+
+def test_an_investigation_ends_when_an_edge_gives_a_certain_path(
+    index: CodeIndex, tmp_path: Path
+) -> None:
+    """No candidate path: the model proposes the signal edge, the search then finds certain hops
+    through it, and the loop ends by itself, with no `accept`."""
+    stack, live = scripted_stack(
+        [_edge_call("signal", "django/contrib/auth/handlers.py", "on_save", ON_SAVE)], tmp_path
+    )
+    tracer = Tracer(index, {}, stack.caller)
+    outcome = tracer.trace(ON_SAVE)
+    assert len(live.requests) == 1
+    assert "There is no candidate path" in live.requests[0].messages[0].content
+    assert outcome.path is not None
+    assert outcome.stop == "found"
+    assert not outcome.reviewed  # every hop is certain: nothing was judged
+    assert outcome.note.startswith("every hop of the path is certain (found by the model's search)")
+    assert outcome.path.hops[-1].via == "signal_edge"
+    [record] = tracer.records
+    assert (record.mode, record.stop, record.turns) == ("investigate", "found", 1)
+    assert len(record.edges) == 1
+    assert f"connects {ON_SAVE} to it" in record.edges[0]

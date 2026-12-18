@@ -11,6 +11,14 @@
    registry entry) that the call index cannot see; code checks it (`edges.py`) before the search
    may use it. Each step is a tool call in one conversation that only grows, so earlier turns
    are read from the prompt cache (native on Claude, emulated for other transports).
+4. No candidate path at all: the same loop investigates, if a model is available. It reads
+   callers and code, routes the search `through` steps it finds, or proposes typed edges; any
+   path it reaches is verified like the others. A search that lands on a path of certain hops
+   ends the loop by itself: there is nothing left to judge.
+
+Each loop runs within a per-target budget of turns, input tokens and live seconds (`TargetBudget`);
+hitting one is recorded as `budget_exhausted`, distinct from a model giving up. Every loop leaves a
+`TraceRecord`: its steps, how it stopped and what it used, for findings.json.
 
 Requests depend only on the target and the evidence shown, never on the advisory, so findings
 that share a vulnerable function share answers, and recordings replay across runs.
@@ -19,7 +27,7 @@ that share a vulnerable function share answers, and recordings replay across run
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
 from typing import Any, Literal
 
@@ -27,23 +35,33 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from vexproof.evidence.edges import KINDS, EdgeProposal, TypedEdge, check_edge
 from vexproof.evidence.paths import (
-    SearchResult,
     Step,
     VerifiedPath,
     find_path,
     route_notes,
     verify_path,
 )
+from vexproof.llm.budget import TargetBudget
 from vexproof.llm.structured import StructuredCaller
-from vexproof.llm.types import BudgetExceededError, Message, ModelError, ToolSpec
+from vexproof.llm.types import BudgetExceededError, Message, ModelError, ModelResponse, ToolSpec
 from vexproof.prompts import load_prompt
 from vexproof.static.codeindex import CodeIndex, Scope
 
-PROMPT_VERSION = "trace_path.v5"  # v4 (ADR 0014) plus typed edges (ADR 0016)
+PROMPT_VERSION = "trace_path.v6"  # v5 (typed edges, ADR 0016) plus targets with no candidate
 PURPOSE = "trace_path"
-MAX_STEPS = 12
+MAX_STEPS = TargetBudget().turns
 MAX_OUTPUT_TOKENS = 16_000
 _LIST = 25
+_RECORDED = 500  # characters of each tool result kept in a trace record
+
+# How a target's trace ended. With a model: accepted (uncertain hops judged plausible), found
+# (the model's search reached a path of certain hops), give_up, budget_exhausted, model_error.
+# Without one: certain, reviewed_earlier, no_model (a candidate awaits review), no_path,
+# not_loaded.
+Stop = Literal[
+    "certain", "reviewed_earlier", "accepted", "found", "give_up", "budget_exhausted",
+    "model_error", "no_model", "no_path", "not_loaded",
+]  # fmt: skip
 
 
 class TraceAction(BaseModel):
@@ -143,8 +161,54 @@ def _brief(exc: Exception) -> str:
 
 
 @dataclass
+class TraceStep:
+    tool: str
+    input: dict[str, Any]
+    result: str  # what the loop answered, cut to `_RECORDED` characters
+    error: bool = False
+
+
+@dataclass
+class TraceRecord:
+    """One target's loop, as it ran: for findings.json and for reading why a target stayed open."""
+
+    target: str
+    mode: Literal["review", "investigate"]  # a candidate path to judge, or none to start from
+    stop: Stop = "budget_exhausted"
+    note: str = ""
+    turns: int = 0
+    input_tokens: int = 0  # every input token, cache reads and writes included
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    live_seconds: float = 0.0
+    edges: list[str] = dataclass_field(default_factory=list)  # typed edges verified here
+    steps: list[TraceStep] = dataclass_field(default_factory=list)
+
+    def to_json(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def count(self, reply: ModelResponse) -> None:
+        self.turns += 1
+        self.input_tokens += reply.input_tokens + reply.cache_read_tokens + reply.cache_write_tokens
+        self.output_tokens += reply.output_tokens
+        self.cache_read_tokens += reply.cache_read_tokens
+        self.live_seconds += reply.latency_ms / 1000
+
+    def over(self, budget: TargetBudget) -> str | None:
+        """The cap this loop has reached, if any."""
+        if self.turns >= budget.turns:
+            return f"{budget.turns} turns"
+        if self.input_tokens >= budget.input_tokens:
+            return f"{budget.input_tokens:,} input tokens"
+        if self.live_seconds >= budget.seconds:
+            return f"{budget.seconds:g} seconds"
+        return None
+
+
+@dataclass
 class _Review:
     current: VerifiedPath | None
+    record: TraceRecord
     avoided: set[str] = dataclass_field(
         default_factory=set
     )  # accumulates: never repeated by the model
@@ -156,6 +220,7 @@ class TraceOutcome:
     reviewed: bool  # a model judged the uncertain hops
     note: str
     candidate: VerifiedPath | None = None  # an unreviewed path, when no model was available
+    stop: Stop = "no_path"
 
 
 class Tracer:
@@ -166,10 +231,13 @@ class Tracer:
         index: CodeIndex,
         extra: dict[str, list[tuple[Scope, int, str]]],
         caller: StructuredCaller | None,
+        budget: TargetBudget | None = None,
     ) -> None:
         self._index = index
         self._extra = extra
         self._caller = caller
+        self._budget = budget or TargetBudget()
+        self.records: list[TraceRecord] = []  # one per loop, in the order they ran
         self._done: dict[str, TraceOutcome] = {}
         # uncertain hops (caller, line, callee) the model judged plausible, and why
         self._approved: dict[tuple[str, int, str], str] = {}
@@ -184,22 +252,24 @@ class Tracer:
                 self._done[qualname] = self._trace(qualname)
             return self._done[qualname]
 
-    def _trace(self, qualname: str) -> TraceOutcome:
+    def _trace(self, qualname: str) -> TraceOutcome:  # noqa: PLR0911 - one return per case
         target = self._index.scope(qualname)
         if target is None or not self._index.reach.is_reached(target.module):
-            return TraceOutcome(None, False, f"{qualname} was not found in the loaded code")
+            return TraceOutcome(
+                None, False, f"{qualname} was not found in the loaded code", stop="not_loaded"
+            )
         # a path of certain hops is the best evidence: look for one before allowing others
         first = find_path(target, self._index, self._extra, certain_only=True)
         if first.path is None:
             first = find_path(target, self._index, self._extra, trusted=set(self._approved))
         if first.path is None:
-            return TraceOutcome(
-                None, False, "no call path from your code was found (searched by name)"
-            )
+            if self._caller is None:
+                return TraceOutcome(
+                    None, False, "no call path from your code was found (searched by name)"
+                )
+            return self._loop(target, None)
         if first.path.possible_hops == 0:
-            routes = route_notes(first.path, self._index)
-            note = "every hop of the path is certain" + "".join(f"; {r}" for r in routes)
-            return TraceOutcome(first.path, False, note)
+            return self._certain(first.path, stop="certain")
         open_hops = _uncertain(first.path) - set(self._approved)
         if not open_hops:
             reasons = dict.fromkeys(self._approved[h] for h in _uncertain(first.path))
@@ -208,6 +278,7 @@ class Tracer:
                 True,
                 "its uncertain hops were judged plausible in an earlier review: "
                 + " | ".join(reasons),
+                stop="reviewed_earlier",
             )
         if self._caller is None:
             return TraceOutcome(
@@ -216,29 +287,42 @@ class Tracer:
                 f"a path with {first.path.possible_hops} uncertain hop(s) exists; "
                 "a model must review it before it counts",
                 candidate=first.path,
+                stop="no_model",
             )
-        return self._review(target, first)
+        return self._loop(target, first.path)
 
-    # -- the review loop ----------------------------------------------------------------------
+    def _certain(self, path: VerifiedPath, *, stop: Stop, how: str = "") -> TraceOutcome:
+        routes = route_notes(path, self._index)
+        note = "every hop of the path is certain" + how + "".join(f"; {r}" for r in routes)
+        return TraceOutcome(path, False, note, stop=stop)
 
-    def _review(self, target: Scope, first: SearchResult) -> TraceOutcome:
+    # -- the loop: a review of a candidate path, or an investigation with none ------------------
+
+    def _loop(self, target: Scope, current: VerifiedPath | None) -> TraceOutcome:
         assert self._caller is not None  # noqa: S101 - checked by _trace
-        review = _Review(first.path)
+        mode: Literal["review", "investigate"] = "review" if current else "investigate"
+        review = _Review(current, TraceRecord(target.qualname, mode))
         try:
-            return self._review_with_tools(self._caller, target, review)
+            outcome = self._run(self._caller, target, review)
         except BudgetExceededError:
             raise
         except ModelError as exc:
-            return TraceOutcome(None, False, f"path review failed: {exc}", candidate=review.current)
+            what = "path review" if mode == "review" else "investigation"
+            outcome = TraceOutcome(
+                None, False, f"{what} failed: {exc}", review.current, stop="model_error"
+            )
+        review.record.stop, review.record.note = outcome.stop, outcome.note
+        with self._guard:
+            self.records.append(review.record)
+        return outcome
 
-    def _review_with_tools(
-        self, caller: StructuredCaller, target: Scope, review: _Review
-    ) -> TraceOutcome:
+    def _run(self, caller: StructuredCaller, target: Scope, review: _Review) -> TraceOutcome:
         """Tool calls in one conversation that only grows, so every turn after the first reads
         the earlier ones from the prompt cache (Claude; other transports emulate the tools)."""
         system = load_prompt(PROMPT_VERSION)
         messages = [Message("user", self._render(target, review.current))]
-        for _ in range(MAX_STEPS):
+        record = review.record
+        while (cap := record.over(self._budget)) is None:
             reply = caller.converse(
                 purpose=PURPOSE,
                 prompt_version=PROMPT_VERSION,
@@ -247,6 +331,7 @@ class Tracer:
                 tools=TOOLS,
                 max_output_tokens=MAX_OUTPUT_TOKENS,
             )
+            record.count(reply)
             messages.append(Message.reply(reply))
             if not reply.tool_calls:
                 messages.append(Message("user", "Call one of the tools to continue."))
@@ -260,19 +345,28 @@ class Tracer:
                 try:
                     act = TraceAction.model_validate({**call.input, "action": call.name})
                 except ValidationError as exc:
-                    results.append(_result(call.id, f"invalid call: {_brief(exc)}", error=True))
+                    text = f"invalid call: {_brief(exc)}"
+                    record.steps.append(TraceStep(call.name, dict(call.input), text, error=True))
+                    results.append(_result(call.id, text, error=True))
                     continue
                 step = self._apply(target, review, act)
                 if isinstance(step, TraceOutcome):
                     outcome = step
-                    results.append(_result(call.id, "recorded"))
+                    text = "recorded"
                 else:
-                    results.append(_result(call.id, step))
+                    text = step
+                record.steps.append(TraceStep(call.name, dict(call.input), text[:_RECORDED]))
+                results.append(_result(call.id, text))
             if outcome is not None:
                 return outcome
             messages.append(Message("user", "", blocks=tuple(results)))
+        what = "path review" if record.mode == "review" else "investigation"
         return TraceOutcome(
-            None, True, f"model accepted no path within {MAX_STEPS} steps", review.current
+            None,
+            True,
+            f"{what} stopped at its budget of {cap} without a path",
+            review.current,
+            stop="budget_exhausted",
         )
 
     def _apply(  # noqa: PLR0911 - one return per action
@@ -291,10 +385,19 @@ class Tracer:
             for hop in _uncertain(again):
                 self._approved.setdefault(hop, act.reason.strip()[:300])
             routes = route_notes(again, self._index)
-            return TraceOutcome(again, True, act.reason.strip() + "".join(f"; {r}" for r in routes))
+            return TraceOutcome(
+                again,
+                True,
+                act.reason.strip() + "".join(f"; {r}" for r in routes),
+                stop="accepted",
+            )
         if act.action == "give_up":
             return TraceOutcome(
-                None, True, f"model found no plausible path: {act.reason.strip()}", review.current
+                None,
+                True,
+                f"model found no plausible path: {act.reason.strip()}",
+                review.current,
+                stop="give_up",
             )
         if act.action == "search":
             review.avoided |= _avoid(act.avoid, target, review.current)
@@ -305,14 +408,20 @@ class Tracer:
             if isinstance(checked, str):
                 return f"edge rejected: {checked}"
             self._add_edges(checked)
+            review.record.edges += [e.note for e in checked]
+            found = self._search(target, review, [])
+            if isinstance(found, TraceOutcome):
+                return found
             notes = "\n".join(f"- {e.note}" for e in checked)
-            return f"edge verified:\n{notes}\n" + self._search(target, review, [])
+            return f"edge verified:\n{notes}\n" + found
         if act.action == "callers":
             return self._callers(act.symbol)
         source = self._index.source(act.symbol)
         return f"<code>\n{source}\n</code>" if source else "unknown function"
 
-    def _search(self, target: Scope, review: _Review, through: list[str]) -> str:
+    def _search(self, target: Scope, review: _Review, through: list[str]) -> TraceOutcome | str:
+        """The new candidate path, or why there is none. A path of certain hops ends the loop:
+        the verifier has connected your code to the target and nothing is left to judge."""
         result = find_path(
             target,
             self._index,
@@ -322,6 +431,8 @@ class Tracer:
             trusted=set(self._approved),
         )
         review.current = result.path
+        if result.path is not None and result.path.possible_hops == 0:
+            return self._certain(result.path, stop="found", how=" (found by the model's search)")
         if result.path is not None:
             return "new candidate path:\n" + "\n".join(self._path_lines(result.path))
         return "no verified path with those constraints" + (
@@ -368,7 +479,10 @@ class Tracer:
             "",
         ]
         if current is None:
-            parts.append("There is no current candidate path.")
+            parts.append(
+                "There is no candidate path: searching by name found no route from project code "
+                "to the target. Investigate whether the project reaches it."
+            )
         else:
             parts += ["Current candidate path (verified hop by hop):", *self._path_lines(current)]
         parts += ["", "Call one tool."]

@@ -22,7 +22,7 @@ from vexproof.evidence.apply import PATH_REVIEWED, apply_trace
 from vexproof.evidence.clear import MODULE_NOT_LOADED, clear_by_module
 from vexproof.evidence.paths import registry_edges
 from vexproof.evidence.trace import PROMPT_VERSION as TRACE_PROMPT
-from vexproof.evidence.trace import Tracer
+from vexproof.evidence.trace import Tracer, TraceRecord
 from vexproof.ingest.deploy_installs import deploy_requirements
 from vexproof.ingest.direct import direct_dependency_names
 from vexproof.ingest.inventory import Inventory, merge, not_locked, resolve_roots
@@ -87,6 +87,7 @@ class ScanResult:
     timings_s: Mapping[str, float] = field(default_factory=dict)
     closure: ModuleClosure | None = None
     inventory: Inventory | None = None
+    traces: tuple[TraceRecord, ...] = ()  # every trace loop the scan ran, in order
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,8 +322,10 @@ def prove(
     *,
     trace: bool = True,
     reach: ModuleReach | None = None,
+    traces: list[TraceRecord] | None = None,
 ) -> tuple[Finding, ...]:
-    """Clear alerts whose vulnerable module is never loaded; find call paths to verified picks."""
+    """Clear alerts whose vulnerable module is never loaded; find call paths to verified picks.
+    Every trace loop's record is added to `traces`, when given."""
     if reach is None:
         reach = module_closure(repo, packages, analyzers)
     cleared = tuple(clear_by_module(f, reach) for f in findings)
@@ -334,7 +337,7 @@ def prove(
     if not pending:
         return cleared
     index = CodeIndex(reach)
-    tracer = Tracer(index, registry_edges(index), model.caller)
+    tracer = Tracer(index, registry_edges(index), model.caller, model.target_budget)
     label = f"{model.label} / {TRACE_PROMPT}"
     budget_note: list[str] = []
 
@@ -360,7 +363,10 @@ def prove(
 
     # one at a time, in report order: a hop approved in one review is reused by later paths,
     # so the order must be fixed for runs (and their recordings) to be reproducible
-    return tuple(one(f) for f in cleared)
+    proved = tuple(one(f) for f in cleared)
+    if traces is not None:
+        traces.extend(tracer.records)
+    return proved
 
 
 def verdict_counts(findings: Sequence[Finding]) -> dict[str, int]:
@@ -429,12 +435,15 @@ def scan(
         log.info("select_done", **selection_counts(findings))
 
     closure: ModuleClosure | None = None
+    traces: list[TraceRecord] = []
     if analyzers is not None and findings:
         tell("prove")
         started = time.perf_counter()
         reach = module_closure(repo, packages, analyzers, inventory.blockers)
         closure = ModuleClosure.of(reach)
-        findings = prove(repo, packages, findings, analyzers, model, trace=trace, reach=reach)
+        findings = prove(
+            repo, packages, findings, analyzers, model, trace=trace, reach=reach, traces=traces
+        )
         timings["prove"] = time.perf_counter() - started
         log.info("prove_done", **verdict_counts(findings))
 
@@ -446,4 +455,5 @@ def scan(
         timings_s=timings,
         closure=closure,
         inventory=inventory,
+        traces=tuple(traces),
     )
