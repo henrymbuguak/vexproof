@@ -823,6 +823,15 @@ def _render_bench(result: bench.BenchResult) -> None:
             f" not-reachable, {len(result.labelled_reachable)} labelled reachable;"
             f" {len(result.missed_reachable)} reachable advisories no alert raised"
         )
+        alarms = [f for _, f in result.false_alarms]
+        misses = [f for _, f in result.open_reachable]
+        found = sum(check.affected_reachable for _, check in result.labelled)
+        console.print(
+            f"reachable verdicts: {found} labelled reachable, {len(alarms)} labelled"
+            f" not-reachable ({sum(bench.reviewed(f) for f in alarms)} on reviewed hops);"
+            f" {len(misses)} open alerts labelled reachable"
+            f" ({sum(bench.picked(f) for f in misses)} with a verified pick)"
+        )
     bound = result.group_bound
     console.print(
         f"{len(result.clears)} clears in {len(result.groups)} independent groups; "
