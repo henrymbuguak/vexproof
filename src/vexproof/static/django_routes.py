@@ -11,6 +11,13 @@ A route is reported only when all three are visible in project code:
 - `admin.site.register(Model, ...)` or `@admin.register(Model)` for that model;
 - the admin site's URLs mounted somewhere (`admin.site.urls`).
 
+The third route is a class-based view from a library, mounted by the project: either with
+`SomeView.as_view()` in a project URL config (babybuddy routes `auth_views.PasswordResetView`
+itself) or by `include("django.contrib.auth.urls")`, which mounts every view that URL config
+routes. Django calls the view's handler for each request method, so the route runs from the
+project line that mounts it to the handlers the view's class resolves (`get`, `post`, ...).
+Handlers the project defines itself are its own code already and get no route.
+
 The second route is the admin login page. Mounting the admin site serves `login/`, and
 `AdminSite.login` validates every attempt with `AdminAuthenticationForm` unless the project sets
 its own `login_form`; that form's `clean()` (inherited from `AuthenticationForm`) checks the
@@ -197,3 +204,94 @@ def admin_upload_routes(index: CodeIndex) -> list[Route]:
                 )
             )
     return sorted(set(routes), key=lambda r: (r.caller, r.line, r.callee))
+
+
+DJANGO_VIEW = "django.views.generic.base.View"
+VIEW_HANDLERS = ("get", "post", "put", "patch", "delete")
+_INCLUDE = "django.urls.conf.include"
+
+
+def _tree(index: CodeIndex, module: str) -> tuple[ast.Module, dict[str, str]] | None:
+    source, code = index.reach.modules.get(module), index.code(module)
+    if source is None or code is None:
+        return None
+    tree = _parse(source.path.read_text(encoding="utf-8", errors="replace"))
+    return (tree, code.bindings) if tree is not None else None
+
+
+def _included(call: ast.Call, bindings: dict[str, str], index: CodeIndex) -> str:
+    """The URL config module an `include("pkg.urls")` call names, or ""."""
+    if index.resolve(_dotted(call.func, bindings)) != _INCLUDE or not call.args:
+        return ""
+    arg = call.args[0]
+    if isinstance(arg, ast.Tuple) and arg.elts:
+        arg = arg.elts[0]  # include(("pkg.urls", "namespace"))
+    return arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else ""
+
+
+def _mounted_view(call: ast.Call, bindings: dict[str, str], index: CodeIndex) -> str:
+    """The class of a `SomeView.as_view(...)` call, if it is a Django view, else ""."""
+    func = call.func
+    if not (isinstance(func, ast.Attribute) and func.attr == "as_view"):
+        return ""
+    cls = index.resolve(_dotted(func.value, bindings))
+    if not index.is_class(cls) or not (cls == DJANGO_VIEW or cls in index.subclasses(DJANGO_VIEW)):
+        return ""
+    return cls
+
+
+def _views_of(index: CodeIndex, module: str, seen: set[str]) -> list[str]:
+    """Every view class a library URL config mounts, following its own includes."""
+    if module in seen or not index.reach.is_reached(module):
+        return []
+    seen.add(module)
+    parsed = _tree(index, module)
+    if parsed is None:
+        return []
+    tree, bindings = parsed
+    views: list[str] = []
+    for call in ast.walk(tree):
+        if isinstance(call, ast.Call):
+            if cls := _mounted_view(call, bindings, index):
+                views.append(cls)
+            elif included := _included(call, bindings, index):
+                views += _views_of(index, included, seen)
+    return views
+
+
+def view_routes(index: CodeIndex) -> list[Route]:
+    """Library views a project URL config mounts, to the handlers Django calls on them."""
+    if not index.is_class(DJANGO_VIEW):
+        return []
+    project = index.reach.project_modules
+    routes: set[Route] = set()
+    for module, tree, bindings, rel in _modules(index):
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call):
+                continue
+            if cls := _mounted_view(call, bindings, index):
+                mounted, how = [cls], "mounted here with as_view()"
+            elif (included := _included(call, bindings, index)) and included not in project:
+                mounted, how = _views_of(index, included, set()), f"routed by {included}"
+            else:
+                continue
+            for view in mounted:
+                for method in VIEW_HANDLERS:
+                    owner = index.mro_owner(view, method)
+                    if owner is None or owner == DJANGO_VIEW or owner.rsplit(".", 1)[0] in project:
+                        continue
+                    if index.scope(f"{owner}.{method}") is None:
+                        continue
+                    routes.add(
+                        Route(
+                            caller=module,
+                            line=call.lineno,
+                            callee=f"{owner}.{method}",
+                            rule="django_url_route",
+                            note=(
+                                f"{view}, {how} ({rel}:{call.lineno}), answers "
+                                f"{method.upper()} requests with {owner}.{method}"
+                            ),
+                        )
+                    )
+    return sorted(routes, key=lambda r: (r.caller, r.line, r.callee))

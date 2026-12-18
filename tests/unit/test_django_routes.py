@@ -4,6 +4,7 @@ from pathlib import Path
 
 from tests.codebase import LIBRARY, PROJECT, build
 from vexproof.evidence.paths import Step, VerifiedPath, registry_edges, verify_path
+from vexproof.static.codeindex import CodeIndex
 from vexproof.static.django_routes import admin_login_routes, admin_upload_routes
 
 DJANGO = {
@@ -140,3 +141,204 @@ def test_no_login_route_with_a_custom_login_form_or_no_mount(tmp_path: Path) -> 
         tmp_path / "b", library={**LIBRARY, **DJANGO}, project={**PROJECT, **unmounted}
     )
     assert admin_login_routes(index) == []
+
+
+VIEWS = {
+    "django/urls/__init__.py": "from django.urls.conf import include, path\n",
+    "django/urls/conf.py": """\
+def include(arg, namespace=None):
+    return arg
+
+
+def path(route, view, name=None):
+    return (route, view)
+""",
+    "django/views/__init__.py": "",
+    "django/views/generic/__init__.py": "",
+    "django/views/generic/base.py": """\
+class View:
+    @classmethod
+    def as_view(cls, **initkwargs):
+        def view(request):
+            return cls().dispatch(request)
+
+        return view
+
+    def dispatch(self, request):
+        return getattr(self, request.method.lower())(request)
+
+    def options(self, request):
+        return None
+""",
+    "django/views/generic/edit.py": """\
+from django.views.generic.base import View
+
+
+class ProcessFormView(View):
+    def get(self, request):
+        return None
+
+    def post(self, request):
+        form = self.get_form()
+        return self.form_valid(form)
+
+
+class FormView(ProcessFormView):
+    form_class = None
+
+    def get_form(self):
+        return self.form_class()
+
+    def form_valid(self, form):
+        return None
+""",
+    "django/contrib/auth/views.py": """\
+from django.contrib.auth.forms import PasswordResetForm
+from django.views.generic.edit import FormView
+
+
+class PasswordResetView(FormView):
+    form_class = PasswordResetForm
+
+    def form_valid(self, form):
+        form.save()
+        return None
+""",
+    "django/contrib/auth/urls.py": """\
+from django.contrib.auth import views
+from django.urls import path
+
+urlpatterns = [path("password_reset/", views.PasswordResetView.as_view())]
+""",
+}
+RESET_FORMS = (
+    DJANGO["django/contrib/auth/forms.py"]
+    + """
+
+class PasswordResetForm:
+    def save(self):
+        self.send_mail()
+
+    def send_mail(self):
+        return None
+"""
+)
+SEND_MAIL = "django.contrib.auth.forms.PasswordResetForm.send_mail"
+POST = "django.views.generic.edit.ProcessFormView.post"
+
+
+def _views_index(tmp_path: Path, urls: str) -> CodeIndex:
+    library = {**LIBRARY, **DJANGO, **VIEWS, "django/contrib/auth/forms.py": RESET_FORMS}
+    project = {**PROJECT, **SHOP, "shop/urls.py": urls}
+    return build(tmp_path, library=library, project=project)[1]
+
+
+def test_an_included_library_url_config_routes_its_views(tmp_path: Path) -> None:
+    from vexproof.evidence.paths import find_path
+    from vexproof.static.django_routes import view_routes
+
+    index = _views_index(
+        tmp_path,
+        "from django.urls import include, path\n\n"
+        'urlpatterns = [path("accounts/", include("django.contrib.auth.urls"))]\n',
+    )
+    routes = view_routes(index)
+    assert [(r.caller, r.line, r.callee) for r in routes] == [
+        ("shop.urls", 3, "django.views.generic.edit.ProcessFormView.get"),
+        ("shop.urls", 3, POST),
+    ]
+    assert "routed by django.contrib.auth.urls (shop/urls.py:3)" in routes[1].note
+    edges = registry_edges(index)
+    found = find_path(index.scope(SEND_MAIL), index, edges)  # type: ignore[arg-type]
+    assert found.path is not None, found.rejected
+    assert [h.symbol for h in found.path.hops] == [
+        "shop.urls", POST, "django.contrib.auth.views.PasswordResetView.form_valid",
+        "django.contrib.auth.forms.PasswordResetForm.save", SEND_MAIL,
+    ]  # fmt: skip
+    assert found.path.hops[1].via == "django_url_route"
+    assert found.path.possible_hops == 1  # form.save(): the model judges what form is
+
+
+def test_a_library_view_mounted_with_as_view_is_routed(tmp_path: Path) -> None:
+    from vexproof.static.django_routes import view_routes
+
+    index = _views_index(
+        tmp_path,
+        "from django.contrib.auth import views as auth_views\nfrom django.urls import path\n\n"
+        'urlpatterns = [path("reset/", auth_views.PasswordResetView.as_view())]\n',
+    )
+    assert [(r.line, r.callee) for r in view_routes(index)] == [
+        (4, "django.views.generic.edit.ProcessFormView.get"), (4, POST)
+    ]  # fmt: skip
+
+
+def test_project_handlers_and_unmounted_views_get_no_route(tmp_path: Path) -> None:
+    from vexproof.static.django_routes import view_routes
+
+    own = (
+        "from django.urls import path\nfrom django.views.generic.edit import FormView\n\n\n"
+        "class Contact(FormView):\n    def post(self, request):\n        return None\n\n\n"
+        'urlpatterns = [path("contact/", Contact.as_view())]\n'
+    )
+    index = _views_index(tmp_path / "a", own)
+    assert [r.callee for r in view_routes(index)] == [
+        "django.views.generic.edit.ProcessFormView.get"  # post is the project's own
+    ]
+    assert view_routes(_views_index(tmp_path / "b", "urlpatterns = []\n")) == []
+
+
+TRANSLATION = {
+    "django/utils/__init__.py": "",
+    "django/utils/translation/__init__.py": """\
+class Trans:
+    def __getattr__(self, name):
+        from django.utils.translation import trans_real
+
+        setattr(self, name, getattr(trans_real, name))
+        return getattr(trans_real, name)
+
+
+_trans = Trans()
+
+
+def get_language_from_request(request):
+    return _trans.get_language_from_request(request)
+""",
+    "django/utils/translation/trans_real.py": """\
+def get_language_from_request(request):
+    return parse_accept_lang_header(request)
+
+
+def parse_accept_lang_header(value):
+    return value
+""",
+    "django/middleware/__init__.py": "",
+    "django/middleware/locale.py": """\
+from django.utils import translation
+
+
+class LocaleMiddleware:
+    def process_request(self, request):
+        return translation.get_language_from_request(request)
+""",
+}
+PARSE = "django.utils.translation.trans_real.parse_accept_lang_header"
+
+
+def test_translation_calls_reach_trans_real(tmp_path: Path) -> None:
+    from vexproof.evidence.paths import find_path
+
+    view = (
+        "from django.middleware.locale import LocaleMiddleware\n\n\n"
+        "def page(request):\n    return LocaleMiddleware().process_request(request)\n"
+    )
+    library = {**LIBRARY, **DJANGO, **TRANSLATION}
+    index = build(tmp_path / "a", library=library, project={**PROJECT, "shop/lang.py": view})[1]
+    found = find_path(index.scope(PARSE), index, registry_edges(index))  # type: ignore[arg-type]
+    assert found.path is not None, found.rejected
+    hops = [(h.symbol, h.via, h.certain) for h in found.path.hops]
+    assert ("django.utils.translation.trans_real.get_language_from_request",
+            "django_trans_delegation", True) in hops  # fmt: skip
+    off = {**PROJECT, "shop/lang.py": view, "shop/settings.py": "USE_I18N = False\n"}
+    index = build(tmp_path / "b", library=library, project=off)[1]
+    assert find_path(index.scope(PARSE), index, registry_edges(index)).path is None  # type: ignore[arg-type]
