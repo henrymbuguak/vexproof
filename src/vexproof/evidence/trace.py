@@ -232,11 +232,14 @@ class Tracer:
         extra: dict[str, list[tuple[Scope, int, str]]],
         caller: StructuredCaller | None,
         budget: TargetBudget | None = None,
+        *,
+        investigate: bool = True,
     ) -> None:
         self._index = index
         self._extra = extra
         self._caller = caller
         self._budget = budget or TargetBudget()
+        self._investigate = investigate  # off: a target with no candidate path gets no model call
         self.records: list[TraceRecord] = []  # one per loop, in the order they ran
         self._done: dict[str, TraceOutcome] = {}
         # uncertain hops (caller, line, callee) the model judged plausible, and why
@@ -263,7 +266,7 @@ class Tracer:
         if first.path is None:
             first = find_path(target, self._index, self._extra, trusted=set(self._approved))
         if first.path is None:
-            if self._caller is None:
+            if self._caller is None or not self._investigate:
                 return TraceOutcome(
                     None, False, "no call path from your code was found (searched by name)"
                 )

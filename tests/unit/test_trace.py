@@ -426,3 +426,13 @@ def test_each_target_has_its_own_budget(loose_index: CodeIndex, tmp_path: Path) 
         assert outcome.candidate is not None
         assert len(live.requests) == turns
         assert tracer.records[0].turns == turns
+
+
+def test_the_investigation_can_be_turned_off(index: CodeIndex, tmp_path: Path) -> None:
+    stack, live = scripted_stack([], tmp_path)
+    tracer = Tracer(index, registry_edges(index), stack.caller, investigate=False)
+    outcome = tracer.trace("PIL.IcoPlugin._save")
+    assert outcome.stop == "no_path"
+    assert "no call path from your code" in outcome.note
+    assert live.requests == []
+    assert tracer.records == []

@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     model_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = Field(
         default=None, alias="VEXPROOF_MODEL_EFFORT"
     )
+    # path review's own model and effort (ADR 0018); unset, it uses VEXPROOF_MODEL and its effort
+    trace_model: str | None = Field(default=None, alias="VEXPROOF_TRACE_MODEL")
+    trace_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = Field(
+        default=None, alias="VEXPROOF_TRACE_EFFORT"
+    )
     model_fallbacks: bool = Field(default=True, alias="VEXPROOF_MODEL_FALLBACKS")
     model_mode: Literal["cache", "replay", "live"] = Field(
         default="cache", alias="VEXPROOF_MODEL_MODE"
@@ -58,6 +63,12 @@ class Settings(BaseSettings):
         default=150_000, gt=0, alias="VEXPROOF_TRACE_MAX_INPUT_TOKENS"
     )
     trace_max_seconds: float = Field(default=300.0, gt=0, alias="VEXPROOF_TRACE_MAX_SECONDS")
+    trace_investigate: bool = Field(
+        default=True,
+        alias="VEXPROOF_TRACE_INVESTIGATE",
+        description="Let the model investigate targets with no candidate path; off, they get no "
+        "model call (for measuring what the investigation adds)",
+    )
     model_timeout_s: float = Field(default=120.0, gt=0, alias="VEXPROOF_MODEL_TIMEOUT_S")
     model_workers: int = Field(default=4, ge=1, le=32, alias="VEXPROOF_MODEL_WORKERS")
     localhost_alias: str | None = Field(

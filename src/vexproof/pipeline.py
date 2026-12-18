@@ -337,8 +337,14 @@ def prove(
     if not pending:
         return cleared
     index = CodeIndex(reach)
-    tracer = Tracer(index, registry_edges(index), model.caller, model.target_budget)
-    label = f"{model.label} / {TRACE_PROMPT}"
+    tracer = Tracer(
+        index,
+        registry_edges(index),
+        model.tracer,
+        model.target_budget,
+        investigate=model.investigate,
+    )
+    label = f"{model.trace_label} / {TRACE_PROMPT}"
     budget_note: list[str] = []
 
     def one(finding: Finding) -> Finding:

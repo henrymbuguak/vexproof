@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from tests.llm_fakes import ScriptedTransport
 from vexproof.llm.budget import BudgetTransport, Usage, UsageReport
-from vexproof.llm.factory import ModelConfig, build_stack, list_models
+from vexproof.llm.factory import ModelConfig, ModelStack, build_stack, list_models
 from vexproof.llm.meta import Api, MetaTransport
 from vexproof.llm.pricing import PRICES, price_lookup
 from vexproof.llm.recording import RecordingTransport
@@ -768,3 +768,70 @@ def test_trace_budgets_come_from_settings(tmp_path: Path) -> None:
     config = model_config(Settings.model_validate(env))
     assert config.target_budget == TargetBudget(5, 9000, 30)
     assert build_stack(config).target_budget == TargetBudget(5, 9000, 30)
+    assert build_stack(config).investigate
+    off = model_config(Settings.model_validate({**env, "VEXPROOF_TRACE_INVESTIGATE": "false"}))
+    assert not build_stack(off).investigate
+
+
+def test_path_review_can_run_on_its_own_model_and_effort(tmp_path: Path) -> None:
+    """ADR 0018: picks on one model, path review on another; one budget covers both, and each
+    model's answers are recorded and replayed under its own name."""
+    from vexproof.llm.types import Message
+
+    answer = ModelResponse(text='{"name": "ok"}', model="pick-model", input_tokens=10)
+    review = ModelResponse(text="done", model="trace-model", input_tokens=20)
+    picks = ScriptedTransport([answer], model="pick-model")
+    traces = ScriptedTransport([review], model="trace-model")
+    config = ModelConfig(
+        api_key=None,
+        base_url="https://api.test/v1",
+        model="pick-model",
+        recordings_dir=tmp_path / "model",
+        effort="high",
+        trace_model="trace-model",
+        trace_effort="medium",
+    )
+    stack = build_stack(config, live=picks, live_trace=traces)
+    assert (stack.label, stack.trace_label) == ("pick-model", "trace-model")
+
+    def run(s: ModelStack) -> None:
+        s.caller.ask(Answer, purpose="symbol_pick", prompt_version="p.v1", system="s", user="u")
+        s.tracer.converse(
+            purpose="trace_path",
+            prompt_version="t.v1",
+            system="s",
+            messages=[Message("user", "start")],
+            tools=(),
+        )
+
+    run(stack)
+    assert [r.effort for r in picks.requests] == ["high"]
+    assert [r.effort for r in traces.requests] == ["medium"]
+    assert {k: u.calls for k, u in stack.budget.report.by_purpose.items()} == {
+        "symbol_pick": 1, "trace_path": 1
+    }  # fmt: skip
+    replayed = build_stack(dataclasses.replace(config, mode="replay"))
+    run(replayed)  # both answers come back from their own model's recordings
+    assert replayed.budget.report.total.replayed == 2
+
+
+def test_one_model_for_both_purposes_needs_no_second_caller(tmp_path: Path) -> None:
+    config = ModelConfig(
+        api_key=None, base_url="https://api.test/v1", model="m", recordings_dir=tmp_path
+    )
+    stack = build_stack(config, live=ScriptedTransport([], model="m"))
+    assert stack.trace_caller is None
+    assert stack.tracer is stack.caller
+    assert stack.trace_label == "m"
+    same = dataclasses.replace(config, trace_model="m", trace_effort="low")
+    assert build_stack(same, live=ScriptedTransport([], model="m")).trace_caller is not None
+
+
+def test_trace_model_comes_from_settings() -> None:
+    from vexproof.config import Settings
+    from vexproof.service import model_config
+
+    env = {"VEXPROOF_TRACE_MODEL": "claude-sonnet-5-5", "VEXPROOF_TRACE_EFFORT": "high"}
+    config = model_config(Settings.model_validate(env))
+    assert (config.trace_model, config.trace_effort) == ("claude-sonnet-5-5", "high")
+    assert model_config(Settings.model_validate({"VEXPROOF_TRACE_MODEL": ""})).trace_model is None
