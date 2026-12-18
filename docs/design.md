@@ -669,7 +669,7 @@ Phase 2 opens with the inventory, because the benchmark's labels showed what the
 - [x] Resolve the full installed set without running code (ADR 0024): every package pip would install as of the commit's day, read from metadata only; complete lockfiles and given SBOMs read as they are; packages that deploy files install added; an unresolved package blocks every clear and is reported. Run the benchmark before and after (#61 to #64; tuning: no labelled-reachable advisory unraised, was 35; `eval/results/phase2-inventory-tuning.md`)
 - [x] Convert `Tracer._review` to native tool calls with append-only history; confirm cache reads in the usage records (Shop on Sonnet 5.5: path review $1.06 to $0.29, `eval/results/phase2-native-tools-shop.md`)
 - [x] Move synonym and wrapper repair into the Muse adapter (`llm/emulated_tools.py`: the OpenAI-compatible transport emulates tool calls, so path review has one loop; not yet checked live on Muse Spark, which needs a key)
-- [ ] Add typed edges with one verifier check per kind, starting with signals and registries, each anchored in reached code; template edges wait for a Django template parser
+- [x] Add typed edges with one verifier check per kind, starting with signals and registries, each anchored in reached code; template edges wait for a Django template parser (`evidence/edges.py`, the `propose_edge` tool in `trace_path.v5`; used only inside a review until the next item runs the loop on targets with no candidate path)
 - [ ] Run the loop, one target at a time in report order, on targets with no candidate path; add per-target budgets and trace recording
 - [ ] Add version-drift mapping with its similarity check
 - [ ] Move the Django notes into framework files
