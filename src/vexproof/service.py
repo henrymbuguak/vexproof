@@ -80,6 +80,7 @@ def model_config(
             input_tokens=settings.trace_max_input_tokens,
             seconds=settings.trace_max_seconds,
         ),
+        investigate=settings.trace_investigate,
     )
 
 

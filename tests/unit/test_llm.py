@@ -768,3 +768,6 @@ def test_trace_budgets_come_from_settings(tmp_path: Path) -> None:
     config = model_config(Settings.model_validate(env))
     assert config.target_budget == TargetBudget(5, 9000, 30)
     assert build_stack(config).target_budget == TargetBudget(5, 9000, 30)
+    assert build_stack(config).investigate
+    off = model_config(Settings.model_validate({**env, "VEXPROOF_TRACE_INVESTIGATE": "false"}))
+    assert not build_stack(off).investigate

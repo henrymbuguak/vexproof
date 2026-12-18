@@ -38,6 +38,7 @@ class ModelConfig:
     price_input_per_m: float | None = None
     price_output_per_m: float | None = None
     target_budget: TargetBudget = field(default_factory=TargetBudget)  # per target's trace loop
+    investigate: bool = True  # trace targets with no candidate path too
 
     @property
     def local(self) -> bool:
@@ -57,6 +58,7 @@ class ModelStack:
     workers: int = 4
     prices: str = ""  # where the prices in usage reports come from
     target_budget: TargetBudget = field(default_factory=TargetBudget)
+    investigate: bool = True
 
     @property
     def label(self) -> str:
@@ -90,6 +92,7 @@ def build_stack(config: ModelConfig, live: Transport | None = None) -> ModelStac
         workers=config.workers,
         prices=prices,
         target_budget=config.target_budget,
+        investigate=config.investigate,
     )
 
 
