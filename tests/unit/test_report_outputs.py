@@ -190,3 +190,17 @@ def test_html_escapes_hostile_text_and_links() -> None:
     assert 'href="https://x.test/&quot;onmouseover=1"' in page
     assert HOSTILE in " ".join(parsed.text)  # shown as text, intact
     assert "y" * 597 + "..." in page
+
+
+def test_openvex_names_typed_edges_on_the_path() -> None:
+    affected = finding("GHSA-edge", verdict=Verdict.AFFECTED)
+    assert affected.evidence is not None
+    *before, last = affected.evidence.call_chain
+    chain = (*before, last.model_copy(update={"via": "signal_edge"}))
+    edged = affected.model_copy(
+        update={"evidence": affected.evidence.model_copy(update={"call_chain": chain})}
+    )
+    notes = _by_name(openvex(context(edged), author="a"))["GHSA-edge"]["status_notes"]
+    last = chain[-1]  # the edited hop
+    assert f"{last.symbol} ({last.file}:{last.line}, signal edge)" in notes
+    assert ", signal edge)" not in notes.replace(f"{last.file}:{last.line}, signal edge)", "")

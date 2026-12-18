@@ -18,6 +18,7 @@ from vexproof.ingest.repo import checkout
 from vexproof.intel.cache import Cache
 from vexproof.intel.http import HOUR, JsonHttp, make_client
 from vexproof.intel.osv_snapshot import OSVSnapshot
+from vexproof.llm.budget import TargetBudget
 from vexproof.llm.factory import Api, ModelConfig, ModelStack, build_stack
 from vexproof.llm.recording import Mode
 from vexproof.pipeline import (
@@ -74,6 +75,11 @@ def model_config(
         fallbacks=settings.model_fallbacks,
         price_input_per_m=settings.price_input_per_m,
         price_output_per_m=settings.price_output_per_m,
+        target_budget=TargetBudget(
+            turns=settings.trace_max_turns,
+            input_tokens=settings.trace_max_input_tokens,
+            seconds=settings.trace_max_seconds,
+        ),
     )
 
 
@@ -226,8 +232,20 @@ def payload(result: ScanResult, usage: dict[str, object] | None = None) -> dict[
             "verdicts": verdict_counts(result.findings),
         },
         "inventory": _inventory(result),
+        "traces": _traces(result),
         "packages": [p.model_dump(mode="json") for p in result.packages],
         "findings": [f.model_dump(mode="json") for f in result.findings],
+    }
+
+
+def _traces(result: ScanResult) -> dict[str, Any]:
+    """Every trace loop: how each stopped, and its steps, so an open target can be read later."""
+    stops: dict[str, int] = {}
+    for record in result.traces:
+        stops[record.stop] = stops.get(record.stop, 0) + 1
+    return {
+        "stops": dict(sorted(stops.items())),
+        "records": [record.to_json() for record in result.traces],
     }
 
 

@@ -69,16 +69,51 @@ def test_certain_path_needs_no_model(index: CodeIndex, tmp_path: Path) -> None:
     assert live.requests == []
 
 
-def test_no_path_needs_no_model(index: CodeIndex, tmp_path: Path) -> None:
+def test_unloaded_targets_need_no_model(index: CodeIndex, tmp_path: Path) -> None:
     stack, live = scripted_stack([], tmp_path)
     tracer = Tracer(index, registry_edges(index), stack.caller)
     outcome = tracer.trace("PIL.ImageMath.eval")
     assert outcome.path is None
+    assert outcome.stop == "not_loaded"
     assert "not found in the loaded code" in outcome.note
+    assert live.requests == []
+    assert tracer.records == []
+
+
+def test_without_a_model_no_path_stays_no_path(index: CodeIndex) -> None:
+    tracer = Tracer(index, registry_edges(index), None)
     no_route = tracer.trace("PIL.IcoPlugin._save")  # nothing in the project calls Image.save
     assert no_route.path is None
+    assert no_route.stop == "no_path"
     assert "no call path from your code" in no_route.note
-    assert live.requests == []
+    assert tracer.records == []
+
+
+def test_a_target_with_no_path_is_investigated(index: CodeIndex, tmp_path: Path) -> None:
+    stack, live = scripted_stack(
+        [
+            _act("callers", symbol="PIL.IcoPlugin._save"),
+            _act("give_up", reason="nothing in the project saves ICO files"),
+        ],
+        tmp_path,
+    )
+    tracer = Tracer(index, registry_edges(index), stack.caller)
+    outcome = tracer.trace("PIL.IcoPlugin._save")
+    assert outcome.path is None
+    assert outcome.reviewed
+    assert outcome.stop == "give_up"
+    assert outcome.note == "model found no plausible path: nothing in the project saves ICO files"
+    first = live.requests[0].messages[0].content
+    assert first.startswith("Target: PIL.IcoPlugin._save")
+    assert "There is no candidate path: searching by name found no route" in first
+    [record] = tracer.records
+    assert (record.target, record.mode, record.stop, record.turns) == (
+        "PIL.IcoPlugin._save", "investigate", "give_up", 2
+    )  # fmt: skip
+    assert [s.tool for s in record.steps] == ["callers", "give_up"]
+    assert record.steps[1].result == "recorded"
+    assert record.input_tokens == 200  # each scripted reply counts 100
+    assert record.to_json()["steps"][0]["input"] == {"symbol": "PIL.IcoPlugin._save"}
 
 
 def test_without_a_model_the_candidate_is_kept_aside(loose_index: CodeIndex) -> None:
@@ -131,7 +166,8 @@ def test_review_limits_and_errors(loose_index: CodeIndex, tmp_path: Path) -> Non
     stuck, live = scripted_stack(lambda _: _act("callers", symbol=FRAME), tmp_path / "a")
     outcome = Tracer(loose_index, extra, stuck.caller).trace(FRAME)
     assert outcome.path is None
-    assert f"within {MAX_STEPS} steps" in outcome.note
+    assert outcome.stop == "budget_exhausted"
+    assert outcome.note == f"path review stopped at its budget of {MAX_STEPS} turns without a path"
     assert len(live.requests) == MAX_STEPS
 
     broken, _ = scripted_stack([ModelError("server down")], tmp_path / "b")
@@ -348,7 +384,7 @@ def test_tool_review_failures_keep_the_candidate(loose_index: CodeIndex, tmp_pat
     stuck, live = _tools(
         loose_index, [tool_reply(("callers", {"symbol": FRAME}))] * MAX_STEPS, tmp_path / "b"
     )
-    assert stuck.trace(FRAME).note == f"model accepted no path within {MAX_STEPS} steps"
+    assert stuck.trace(FRAME).stop == "budget_exhausted"
     assert len(live.requests) == MAX_STEPS
 
 
@@ -364,3 +400,29 @@ def test_tool_reviews_replay_from_recordings(loose_index: CodeIndex, tmp_path: P
     assert again.path is not None
     assert again.note == "process receives IcoFile objects"
     assert live.requests == []
+
+
+def test_each_target_has_its_own_budget(loose_index: CodeIndex, tmp_path: Path) -> None:
+    """Turns, input tokens (cache reads included) and live seconds each stop a loop; the next
+    target starts with a fresh budget."""
+    from dataclasses import replace
+
+    from vexproof.llm.budget import TargetBudget
+
+    looking = _act("callers", symbol=FRAME)
+    slow = replace(looking, latency_ms=4000, cache_read_tokens=50)
+    cases = [
+        (TargetBudget(turns=3), looking, "3 turns", 3),
+        (TargetBudget(input_tokens=250), looking, "250 input tokens", 3),  # 100 a turn
+        (TargetBudget(input_tokens=250), slow, "250 input tokens", 2),  # 150 a turn
+        (TargetBudget(seconds=10), slow, "10 seconds", 3),
+    ]
+    for i, (budget, reply, cap, turns) in enumerate(cases):
+        stack, live = scripted_stack([reply] * turns, tmp_path / str(i))
+        tracer = Tracer(loose_index, registry_edges(loose_index), stack.caller, budget)
+        outcome = tracer.trace(FRAME)
+        assert outcome.stop == "budget_exhausted"
+        assert outcome.note == f"path review stopped at its budget of {cap} without a path"
+        assert outcome.candidate is not None
+        assert len(live.requests) == turns
+        assert tracer.records[0].turns == turns

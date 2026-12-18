@@ -9,7 +9,7 @@ import pytest
 from typer.testing import CliRunner
 
 from tests.codebase import PILLOW
-from tests.integration.test_prove import FINDINGS, _setup
+from tests.integration.test_prove import FINDINGS, GIVE_UP, _setup
 from tests.llm_fakes import scripted_stack
 from tests.report_fixtures import finding
 from vexproof import cli
@@ -27,7 +27,7 @@ def _flat(output: str) -> str:
 
 def _findings_file(tmp_path: Path) -> Path:
     project, analyzers = _setup(tmp_path)
-    stack, _ = scripted_stack([], tmp_path / "model")
+    stack, _ = scripted_stack(list(GIVE_UP), tmp_path / "model")
     proved = prove(project, [PILLOW], FINDINGS, analyzers, stack)
     result = ScanResult(
         source="https://github.com/acme/shop", commit="abc1234", packages=(PILLOW,), findings=proved

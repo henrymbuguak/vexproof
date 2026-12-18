@@ -9,10 +9,11 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from tests.codebase import FRAME, LIBRARY, PILLOW, write_project
-from tests.llm_fakes import scripted_stack
+from tests.llm_fakes import scripted_stack, tool_reply
 from tests.trees import make_tree
 from vexproof import cli
 from vexproof.domain import Advisory, Candidate, Evidence, Finding, Level, Package, Verdict
+from vexproof.evidence.trace import TraceRecord
 from vexproof.pipeline import Analyzers, ScanResult, prove, verdict_counts
 from vexproof.service import payload
 from vexproof.sources.tree import SourceTree
@@ -53,6 +54,9 @@ def _setup(tmp_path: Path) -> tuple[Path, Analyzers]:
     return project, Analyzers(store=_Store({PILLOW: tree}), fetcher=None)  # type: ignore[arg-type]
 
 
+# GHSA-save's target has no candidate path, so the model investigates it and gives up
+GIVE_UP = [tool_reply(("give_up", {"reason": "nothing in the project saves ICO files"}))]
+
 FINDINGS = [
     _finding("GHSA-math", "PIL.ImageMath.eval"),
     _finding("GHSA-frame", FRAME),
@@ -63,9 +67,15 @@ FINDINGS = [
 
 def test_prove_clears_traces_and_leaves_open(tmp_path: Path) -> None:
     project, analyzers = _setup(tmp_path)
-    stack, live = scripted_stack([], tmp_path / "model")
-    result = {f.advisory.id: f for f in prove(project, [PILLOW], FINDINGS, analyzers, stack)}
-    assert live.requests == []  # certain paths and module clears need no model
+    stack, live = scripted_stack(list(GIVE_UP), tmp_path / "model")
+    traces: list[TraceRecord] = []
+    proved = prove(project, [PILLOW], FINDINGS, analyzers, stack, traces=traces)
+    result = {f.advisory.id: f for f in proved}
+    assert len(live.requests) == 1  # certain paths and module clears need no model
+    [record] = traces  # only the target with no candidate path was investigated
+    assert (record.target, record.mode, record.stop) == (
+        "PIL.IcoPlugin._save", "investigate", "give_up"
+    )  # fmt: skip
 
     assert result["GHSA-math"].verdict is Verdict.NOT_AFFECTED
     frame = result["GHSA-frame"]
@@ -79,7 +89,9 @@ def test_prove_clears_traces_and_leaves_open(tmp_path: Path) -> None:
     save = result["GHSA-save"]
     assert save.verdict is None
     assert save.evidence is not None
-    assert "no call path from your code" in save.evidence.notes[-1]
+    assert save.evidence.notes[-1] == (
+        "PIL.IcoPlugin._save: model found no plausible path: nothing in the project saves ICO files"
+    )
 
     counts = verdict_counts(list(result.values()))
     assert counts == {
@@ -125,9 +137,12 @@ def test_budget_exhaustion_stops_tracing(tmp_path: Path) -> None:
 
 def test_cli_shows_verdicts_and_the_call_path(tmp_path: Path) -> None:
     project, analyzers = _setup(tmp_path)
-    stack, _ = scripted_stack([], tmp_path / "model")
-    proved = prove(project, [PILLOW], FINDINGS, analyzers, stack)
-    result = ScanResult(source="shop", commit=None, packages=(PILLOW,), findings=proved)
+    stack, _ = scripted_stack(list(GIVE_UP), tmp_path / "model")
+    traces: list[TraceRecord] = []
+    proved = prove(project, [PILLOW], FINDINGS, analyzers, stack, traces=traces)
+    result = ScanResult(
+        source="shop", commit=None, packages=(PILLOW,), findings=proved, traces=tuple(traces)
+    )
     with cli.console.capture() as captured:
         cli._render(result, None)
     text = " ".join(captured.get().split())
@@ -137,7 +152,10 @@ def test_cli_shows_verdicts_and_the_call_path(tmp_path: Path) -> None:
 
     out = tmp_path / "findings.json"
     out.write_text(json.dumps(payload(result)))
-    assert json.loads(out.read_text())["summary"]["verdicts"]["path_certain"] == 1
+    written = json.loads(out.read_text())
+    assert written["summary"]["verdicts"]["path_certain"] == 1
+    assert written["traces"]["stops"] == {"give_up": 1}
+    assert written["traces"]["records"][0]["steps"][0]["tool"] == "give_up"
     shown = CliRunner().invoke(cli.app, ["show", str(out), "GHSA-frame"], terminal_width=200)
     assert shown.exit_code == 0, shown.output
     assert "call path from your code (all hops certain)" in shown.output

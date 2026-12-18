@@ -70,6 +70,18 @@ class UsageReport:
         return total.cost_usd + (total.recorded_cost_usd if fresh else 0.0)
 
 
+@dataclass(frozen=True)
+class TargetBudget:
+    """Caps on one target's trace loop, so one hard target cannot starve the rest (design,
+    "Budgets and stopping"). Input counts every input token, cache reads and writes included, of
+    every turn, replayed ones too (recordings keep their counts), so a replay stops where the
+    recorded run stopped. Seconds count live calls only: recordings keep no latency."""
+
+    turns: int = 12
+    input_tokens: int = 150_000
+    seconds: float = 300.0
+
+
 class BudgetTransport:
     def __init__(self, inner: Transport, max_tokens: int, prices: PriceOf | None = None) -> None:
         self._inner = inner

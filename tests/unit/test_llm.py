@@ -750,3 +750,21 @@ def test_localhost_model_server_through_a_container_alias() -> None:
     assert base(VEXPROOF_MODEL_BASE_URL="http://127.0.0.1/v1", VEXPROOF_LOCALHOST_ALIAS="h") == (
         "http://h/v1"
     )
+
+
+def test_trace_budgets_come_from_settings(tmp_path: Path) -> None:
+    from vexproof.config import Settings
+    from vexproof.llm.budget import TargetBudget
+    from vexproof.service import model_config
+
+    assert model_config(Settings.model_validate({})).target_budget == TargetBudget(12, 150_000, 300)
+    env = {
+        "VEXPROOF_TRACE_MAX_TURNS": "5",
+        "VEXPROOF_TRACE_MAX_INPUT_TOKENS": "9000",
+        "VEXPROOF_TRACE_MAX_SECONDS": "30",
+        "VEXPROOF_MODEL_MODE": "replay",
+        "VEXPROOF_CACHE_DIR": str(tmp_path),
+    }
+    config = model_config(Settings.model_validate(env))
+    assert config.target_budget == TargetBudget(5, 9000, 30)
+    assert build_stack(config).target_budget == TargetBudget(5, 9000, 30)

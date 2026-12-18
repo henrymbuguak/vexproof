@@ -63,6 +63,7 @@ def _no_prove(
     *,
     trace: bool = True,
     reach: ModuleReach | None = None,
+    traces: list[object] | None = None,
 ) -> tuple[Finding, ...]:
     """The prove stage has its own tests; here it would need real package sources."""
     return tuple(findings)

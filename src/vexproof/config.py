@@ -52,6 +52,12 @@ class Settings(BaseSettings):
         default="cache", alias="VEXPROOF_MODEL_MODE"
     )
     model_max_tokens: int = Field(default=1_000_000, gt=0, alias="VEXPROOF_MODEL_MAX_TOKENS")
+    # caps on each target's trace loop (one target at a time, in report order)
+    trace_max_turns: int = Field(default=12, gt=0, alias="VEXPROOF_TRACE_MAX_TURNS")
+    trace_max_input_tokens: int = Field(
+        default=150_000, gt=0, alias="VEXPROOF_TRACE_MAX_INPUT_TOKENS"
+    )
+    trace_max_seconds: float = Field(default=300.0, gt=0, alias="VEXPROOF_TRACE_MAX_SECONDS")
     model_timeout_s: float = Field(default=120.0, gt=0, alias="VEXPROOF_MODEL_TIMEOUT_S")
     model_workers: int = Field(default=4, ge=1, le=32, alias="VEXPROOF_MODEL_WORKERS")
     localhost_alias: str | None = Field(
