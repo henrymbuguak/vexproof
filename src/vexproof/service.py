@@ -72,6 +72,8 @@ def model_config(
         timeout_s=settings.model_timeout_s,
         workers=settings.model_workers,
         effort=settings.model_effort,
+        trace_model=settings.trace_model or None,
+        trace_effort=settings.trace_effort,
         fallbacks=settings.model_fallbacks,
         price_input_per_m=settings.price_input_per_m,
         price_output_per_m=settings.price_output_per_m,
@@ -106,6 +108,7 @@ def usage(stack: ModelStack | None) -> dict[str, object] | None:
     priced = report.priced
     return {
         "label": stack.label,
+        "trace_label": stack.trace_label,
         "calls": total.calls,
         "replayed": total.replayed,
         "input_tokens": total.input_tokens,

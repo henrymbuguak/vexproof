@@ -340,11 +340,11 @@ def prove(
     tracer = Tracer(
         index,
         registry_edges(index),
-        model.caller,
+        model.tracer,
         model.target_budget,
         investigate=model.investigate,
     )
-    label = f"{model.label} / {TRACE_PROMPT}"
+    label = f"{model.trace_label} / {TRACE_PROMPT}"
     budget_note: list[str] = []
 
     def one(finding: Finding) -> Finding:

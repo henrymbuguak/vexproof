@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     model_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = Field(
         default=None, alias="VEXPROOF_MODEL_EFFORT"
     )
+    # path review's own model and effort (ADR 0018); unset, it uses VEXPROOF_MODEL and its effort
+    trace_model: str | None = Field(default=None, alias="VEXPROOF_TRACE_MODEL")
+    trace_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = Field(
+        default=None, alias="VEXPROOF_TRACE_EFFORT"
+    )
     model_fallbacks: bool = Field(default=True, alias="VEXPROOF_MODEL_FALLBACKS")
     model_mode: Literal["cache", "replay", "live"] = Field(
         default="cache", alias="VEXPROOF_MODEL_MODE"
