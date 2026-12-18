@@ -60,8 +60,8 @@ djangorestframework 2, gunicorn 2, requests 2, sqlparse 1. Their loops ended as:
 
 ## Reachable verdicts labelled not-reachable
 
-The bench reports false clears and unraised reachable advisories, not reachable verdicts the
-labels contradict. Counted by hand from the scans: of 170 alerts made reachable, 45 are labelled
+The bench's labels table counts, per project, alerts reported reachable that are labelled
+not-reachable, but gave no total (#75 adds one). Of 170 alerts made reachable, 45 are labelled
 not-reachable. 31 rest on a review that accepted uncertain hops (sqlparse 13, django 13 of them
 spread over several projects), and 14 on paths of certain hops (pillow 10, django 4). A false
 alarm is the safe direction for a security tool, but it is not free: it is about a quarter of the
@@ -72,4 +72,5 @@ reachable verdicts on the tuning set.
 - The investigation as built adds cost and no verdict on the tuning set.
 - The 56 reachable misses, not the whole picked-but-no-path group, measure what the loop has to
   find; 24 of them stopped in a review rather than an investigation.
-- Reachable verdicts labelled not-reachable should be counted by the bench, beside false clears.
+- Reachable verdicts labelled not-reachable now have a total in the bench (#75), beside false
+  clears. It also shows 130 open alerts labelled reachable, 74 of them with no verified pick.
