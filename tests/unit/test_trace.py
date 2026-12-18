@@ -436,3 +436,16 @@ def test_the_investigation_can_be_turned_off(index: CodeIndex, tmp_path: Path) -
     assert "no call path from your code" in outcome.note
     assert live.requests == []
     assert tracer.records == []
+
+
+def test_the_first_message_names_every_project_package() -> None:
+    """A flat list cut at 40 names dropped whole apps (babybuddy's core and dashboard)."""
+    from vexproof.evidence.trace import project_outline
+
+    modules = {f"api.m{i:02}" for i in range(30)} | {f"babybuddy.m{i:02}" for i in range(20)}
+    modules |= {"api", "core", "core.models", "core.migrations.0001_initial", "dashboard", "manage"}
+    outline = project_outline(modules)
+    assert outline.startswith("api (m00, m01,")
+    assert "+18 more" in outline  # 30 api modules, 12 named
+    assert "core (models)" in outline  # migrations left out
+    assert "; dashboard; manage" in outline

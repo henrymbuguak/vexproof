@@ -478,7 +478,7 @@ class Tracer:
         parts = [
             f"Target: {target.qualname}",
             f"Its module is loaded because: {reach.why(target.module, limit=3)}",
-            "Project modules: " + ", ".join(sorted(reach.project_modules)[:40]),
+            "Project modules, by package: " + project_outline(reach.project_modules),
             "",
         ]
         if current is None:
@@ -504,6 +504,31 @@ class Tracer:
             code = self._index.line(self._index.module_of(hop.symbol) or "", hop.line)
             lines.append(f"{i:>2} {mark:8} {hop.symbol}  [{hop.file}:{hop.line}]  {code[:100]}")
         return [*lines, "</code>"]
+
+
+_PER_PACKAGE = 12  # modules named per top-level package; the rest are counted
+_PACKAGES = 60
+
+
+def project_outline(modules: set[str]) -> str:
+    """Every top-level package of the project, each with some of its modules, so no app is left
+    out of the model's view (a flat list cut at 40 names dropped whole apps). Migrations are left
+    out: they never route a request."""
+    packages: dict[str, list[str]] = {}
+    for name in sorted(modules):
+        top, _, rest = name.partition(".")
+        names = packages.setdefault(top, [])
+        if rest and "migrations" not in rest.split("."):
+            names.append(rest)
+    parts = []
+    for top, names in list(packages.items())[:_PACKAGES]:
+        shown = ", ".join(names[:_PER_PACKAGE])
+        more = len(names) - _PER_PACKAGE
+        if more > 0:
+            shown += f", +{more} more"
+        parts.append(f"{top} ({shown})" if names else top)
+    extra = len(packages) - _PACKAGES
+    return "; ".join(parts) + (f"; +{extra} more packages" if extra > 0 else "")
 
 
 def _avoid(names: list[str], target: Scope, current: VerifiedPath | None) -> set[str]:
