@@ -342,3 +342,58 @@ def test_translation_calls_reach_trans_real(tmp_path: Path) -> None:
     off = {**PROJECT, "shop/lang.py": view, "shop/settings.py": "USE_I18N = False\n"}
     index = build(tmp_path / "b", library=library, project=off)[1]
     assert find_path(index.scope(PARSE), index, registry_edges(index)).path is None  # type: ignore[arg-type]
+
+
+def test_a_routed_view_keeps_its_class_on_later_self_calls(tmp_path: Path) -> None:
+    """The djangogirls false alarm: TemplateView.get, routed for one view, must not continue to
+    another view's get_context_data through `self.get_context_data()`."""
+    from vexproof.evidence.paths import find_path
+
+    views = {
+        **VIEWS,
+        "django/views/generic/base.py": VIEWS["django/views/generic/base.py"]
+        + """
+
+class TemplateView(View):
+    def get(self, request):
+        return self.get_context_data()
+
+    def get_context_data(self):
+        return {}
+""",
+        "django/contrib/auth/views.py": VIEWS["django/contrib/auth/views.py"]
+        + """
+
+from django.views.generic.base import TemplateView
+
+
+class PasswordResetDoneView(TemplateView):
+    def get_context_data(self):
+        return {"done": True}
+""",
+        "django/contrib/auth/urls.py": VIEWS["django/contrib/auth/urls.py"]
+        + "urlpatterns.append(path('done/', views.PasswordResetDoneView.as_view()))\n",
+        "django/contrib/admindocs/__init__.py": "",
+        "django/contrib/admindocs/views.py": """from django.views.generic.base import TemplateView
+
+
+class TemplateDetailView(TemplateView):
+    def get_context_data(self):
+        return {"template": "x"}
+""",
+    }
+    library = {**LIBRARY, **DJANGO, **views, "django/contrib/auth/forms.py": RESET_FORMS}
+    urls = (
+        "import django.contrib.admindocs.views\nfrom django.urls import include, path\n\n"
+        'urlpatterns = [path("accounts/", include("django.contrib.auth.urls"))]\n'
+    )
+    index = build(tmp_path, library=library, project={**PROJECT, **SHOP, "shop/urls.py": urls})[1]
+    edges = registry_edges(index)
+    done = "django.contrib.auth.views.PasswordResetDoneView.get_context_data"
+    found = find_path(index.scope(done), index, edges)  # type: ignore[arg-type]
+    assert found.path is not None, found.rejected
+    assert [h.symbol for h in found.path.hops][1:] == [
+        "django.views.generic.base.TemplateView.get", done
+    ]  # fmt: skip
+    other = "django.contrib.admindocs.views.TemplateDetailView.get_context_data"
+    assert find_path(index.scope(other), index, edges).path is None  # type: ignore[arg-type]

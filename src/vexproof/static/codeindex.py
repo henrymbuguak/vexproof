@@ -472,6 +472,9 @@ class CodeIndex:
         self._lock = threading.RLock()
         # framework routes found in project code: (caller, line, callee) -> (rule, explanation)
         self.rule_edges: dict[tuple[str, int, str], tuple[str, str]] = {}
+        # for a rule edge that enters a method of a known object (a routed view), the classes
+        # `self` can be there: the path's later `self.` hops resolve on those classes only
+        self.rule_self: dict[tuple[str, int, str], frozenset[str]] = {}
 
     # -- lookups ------------------------------------------------------------------------------
 

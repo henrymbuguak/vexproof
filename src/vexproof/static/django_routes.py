@@ -47,6 +47,7 @@ class Route:
     callee: str  # the form field's to_python
     rule: str
     note: str
+    view: str = ""  # the class `self` is in the callee, when the route enters a view's method
 
 
 @dataclass(frozen=True)
@@ -292,6 +293,7 @@ def view_routes(index: CodeIndex) -> list[Route]:
                                 f"{view}, {how} ({rel}:{call.lineno}), answers "
                                 f"{method.upper()} requests with {owner}.{method}"
                             ),
+                            view=view,
                         )
                     )
     return sorted(routes, key=lambda r: (r.caller, r.line, r.callee))

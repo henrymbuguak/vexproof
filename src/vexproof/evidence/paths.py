@@ -171,6 +171,26 @@ def _i18n_off(index: CodeIndex) -> bool:
     return False
 
 
+def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, str]]]) -> None:
+    """Routes Django takes on the project's behalf (`django_routes`) and translation calls."""
+    added: set[tuple[str, int, str]] = set()
+    for route in [*admin_upload_routes(index), *admin_login_routes(index), *view_routes(index)]:
+        caller, callee = index.scope(route.caller), index.scope(route.callee)
+        if caller is None or callee is None:
+            continue
+        key = (caller.qualname, route.line, callee.qualname)
+        if key not in added:
+            added.add(key)
+            edges.setdefault(callee.qualname, []).append((caller, route.line, route.rule))
+        index.rule_edges[key] = (route.rule, route.note)
+        if route.view:  # one line can route a shared handler for several views
+            index.rule_self[key] = index.rule_self.get(key, frozenset()) | {route.view}
+    for caller, line, callee in _translation_delegation(index):
+        note = f"django.utils.translation hands {callee.name}() to trans_real (USE_I18N)"
+        index.rule_edges[(caller.qualname, line, callee.qualname)] = (TRANS_RULE, note)
+        edges.setdefault(callee.qualname, []).append((caller, line, TRANS_RULE))
+
+
 def registry_edges(index: CodeIndex) -> dict[str, list[tuple[Scope, int, str]]]:
     """Dispatch edges for the path search, keyed by the callee they reach."""
     edges: dict[str, list[tuple[Scope, int, str]]] = {}
@@ -183,16 +203,7 @@ def registry_edges(index: CodeIndex) -> dict[str, list[tuple[Scope, int, str]]]:
             callees += [s for s in code.scopes.values() if s.kind == "function"]
         else:
             callees += [s for s in code.scopes.values() if s.name in HTTP_METHODS and s.cls]
-    for route in [*admin_upload_routes(index), *admin_login_routes(index), *view_routes(index)]:
-        caller, callee = index.scope(route.caller), index.scope(route.callee)
-        if caller is None or callee is None:
-            continue
-        index.rule_edges[(caller.qualname, route.line, callee.qualname)] = (route.rule, route.note)
-        edges.setdefault(callee.qualname, []).append((caller, route.line, route.rule))
-    for caller, line, callee in _translation_delegation(index):
-        note = f"django.utils.translation hands {callee.name}() to trans_real (USE_I18N)"
-        index.rule_edges[(caller.qualname, line, callee.qualname)] = (TRANS_RULE, note)
-        edges.setdefault(callee.qualname, []).append((caller, line, TRANS_RULE))
+    _framework_routes(index, edges)
     for caller_name, marker in _DISPATCHERS.items():
         caller = index.scope(caller_name)
         if caller is None or not index.reach.is_reached(caller.module):
@@ -223,7 +234,8 @@ def _edge(
         return f"line {line} is outside {caller.qualname}"
     route = index.rule_edges.get((caller.qualname, line, callee.qualname))
     if route is not None:
-        return _Hop(route[0], True, None)
+        views = index.rule_self.get((caller.qualname, line, callee.qualname))
+        return _Hop(route[0], True, _SEP.join(sorted(views)) if views else None)
     best: _Hop | None = None
     for site in caller.sites:
         if site.line != line:
@@ -235,7 +247,7 @@ def _edge(
             site.recv == "self"
             and self_type
             and callee.cls
-            and not index.dispatches_to(self_type, callee, exact=True)
+            and not _dispatches(index, self_type, callee)
         ):
             continue  # self is exactly a `self_type`: only the method its class resolves to
         hop = _Hop(site.kind, how == "certain", _next_self_type(site, callee, self_type, index))
@@ -249,9 +261,17 @@ def _edge(
     if self_type:
         return (
             f"line {line} of {caller.qualname} does not reach {callee.qualname} when self is "
-            f"a {self_type}"
+            f"a {self_type.replace(_SEP, ' or ')}"
         )
     return f"line {line} of {caller.qualname} does not call or refer to {callee.qualname}"
+
+
+_SEP = "|"  # self_type may name several classes: `self` is exactly one of them
+
+
+def _dispatches(index: CodeIndex, self_type: str, callee: Scope) -> bool:
+    """Does `self.<name>()` reach `callee` when `self` is exactly one of `self_type`'s classes?"""
+    return any(index.dispatches_to(t, callee, exact=True) for t in self_type.split(_SEP))
 
 
 def _rule_hop(caller: Scope, callee: Scope, index: CodeIndex, self_type: str | None) -> _Hop | None:
@@ -261,7 +281,7 @@ def _rule_hop(caller: Scope, callee: Scope, index: CodeIndex, self_type: str | N
             continue
         if name not in _SAME_OBJECT:
             return _Hop(name, True, None)
-        if self_type and callee.cls and not index.dispatches_to(self_type, callee, exact=True):
+        if self_type and callee.cls and not _dispatches(index, self_type, callee):
             continue  # the handler must be the one the class of `self` resolves to
         return _Hop(name, True, self_type)
     return None
