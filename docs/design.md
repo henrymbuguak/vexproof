@@ -329,7 +329,7 @@ Refactor the existing `Tracer._review` loop in place; do not write a second loop
 
 **Deliberately not multi-agent**
 
-One loop per target function, run in sequence in report order, exactly as `prove()` does today. Approved hops carry over from one review to the next, so the order must be fixed for runs and their recordings to reproduce; parallel loops would make that order depend on timing. Parallelism stays possible later only if approvals become order-independent, for example by recording them as per-scan facts in a first pass and reading them in a second. Targets are independent apart from that shared memory, so there is nothing for several agents to coordinate.
+One loop per target function, run in sequence in report order, exactly as `prove()` does today. Approved hops carry over from one review to the next, as leads the next review judges again (`trace_path.v7`) and as a lower cost in the search, so the order must be fixed for runs and their recordings to reproduce; parallel loops would make that order depend on timing. Parallelism stays possible later only if approvals become order-independent, for example by recording them as per-scan facts in a first pass and reading them in a second. Targets are independent apart from that shared memory, so there is nothing for several agents to coordinate.
 
 ## MCP server, Claude Code and human approval
 
@@ -848,7 +848,7 @@ The project exercises six of the eight outcomes in Anthropic's [Developer Founda
 
 - **Extended thinking, measured.** Thinking is always on with the current models, so the lever is effort. Raise effort for the function pick only when confidence is low or the first answer fails verification, and report whether it changes accuracy per dollar. Keep the higher setting only if the benchmark shows a gain.
 - **Plugin packaging.** Ship the skill, the install hook and the MCP configuration as one Claude Code plugin, so the integration installs in one step.
-- **Memory scope, written down.** Approved hops are remembered within one scan of one project and never across projects. An approval is keyed by call site and by the receiver type carried along the path, so a hop approved in one context is not reused where the carried type differs. That type exists today only as the private \_Hop.self\_type in evidence/paths.py, so keying on it adds a field to the public Hop model and to findings.json; the change is additive and older files still load. State this in the agent section and test it.
+- **Memory scope, written down.** Approved hops are remembered within one scan of one project and never across projects. An approval is keyed by call site and by the receiver type carried along the path, so a hop approved in one context is not reused where the carried type differs. That type exists today only as the private \_Hop.self\_type in evidence/paths.py, so keying on it adds a field to the public Hop model and to findings.json; the change is additive and older files still load. State this in the agent section and test it. Done differently (`trace_path.v7`): an approval no longer settles a hop in any later review. It is shown beside the hop, with its reason, as a lead, and every review judges its own POSSIBLE hops; a trace whose every uncertain hop had an earlier approval used to be accepted unseen (`reviewed_earlier`), and on the tuning set 7 of 18 such verdicts in the 20 December run were labelled not-reachable.
 - **Platform note.** Keep the transport configurable for Claude through a cloud provider. Document it; do not build or test it for this release.
 
 **Prep course modules and the project work that practises each**
@@ -879,7 +879,7 @@ Nine of the review's points are accepted and one is accepted in part, all now in
 | Dropping old tool results breaks the prompt cache | Accepted | History is append-only; compaction means a new recorded request |
 | A tampered cache can replay a give-up | Accepted in part | The cache is declared trusted local state; the worst outcome is an open alert, which is undecided, not suppressed |
 | Line numbers from the model waste turns | Accepted | The model supplies names and patterns; the verifier finds lines |
-| Approved hops may be context-dependent | Accepted | Approvals are keyed by call site and carried receiver type |
+| Approved hops may be context-dependent | Accepted | Every review judges its own hops; earlier approvals are shown as leads (`trace_path.v7`) |
 | The install hook is too strict | Accepted | Block on unknown packages and high or critical reachable alerts; warn otherwise |
 | Tracing cannot see false clears on unexercised paths | Accepted | Results are labelled "not contradicted"; coverage is reported; an import sweep is added |
 | Two weeks is too short for the benchmark | Accepted | Phase 1 is three weeks with a feasibility check and a six-project fallback; the release moves to week 7 |
