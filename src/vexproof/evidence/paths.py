@@ -26,7 +26,12 @@ from dataclasses import dataclass
 
 from vexproof.domain import Hop
 from vexproof.static.codeindex import CodeIndex, Scope, Site
-from vexproof.static.django_routes import admin_login_routes, admin_upload_routes, view_routes
+from vexproof.static.django_routes import (
+    admin_login_routes,
+    admin_upload_routes,
+    server_entry_routes,
+    view_routes,
+)
 
 MAX_HOPS = 30
 MAX_SEARCHES = 6
@@ -174,7 +179,13 @@ def _i18n_off(index: CodeIndex) -> bool:
 def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, str]]]) -> None:
     """Routes Django takes on the project's behalf (`django_routes`) and translation calls."""
     added: set[tuple[str, int, str]] = set()
-    for route in [*admin_upload_routes(index), *admin_login_routes(index), *view_routes(index)]:
+    routes = [
+        *admin_upload_routes(index),
+        *admin_login_routes(index),
+        *view_routes(index),
+        *server_entry_routes(index),
+    ]
+    for route in routes:
         caller, callee = index.scope(route.caller), index.scope(route.callee)
         if caller is None or callee is None:
             continue

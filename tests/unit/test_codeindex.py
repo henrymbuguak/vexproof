@@ -243,3 +243,81 @@ def test_calls_follow_method_resolution_order(tmp_path: Path) -> None:
     assert index.edge(child_load, in_only, base_only) is None
     assert index.mro_owner("shop.mro.Grandchild", "run") == "shop.mro.Base"
     assert index.mro_owner("shop.mro.Base", "missing") is None
+
+
+HANDLERS = {
+    "django/__init__.py": "",
+    "django/core/__init__.py": "",
+    "django/core/handlers/__init__.py": "",
+    "django/core/handlers/wsgi.py": """\
+from django.utils import encoding
+
+
+class WSGIRequest:
+    def __init__(self, environ):
+        self.path_info = get_path_info(environ)
+
+
+class WSGIHandler:
+    request_class = WSGIRequest
+    name = "wsgi"
+
+    def __call__(self, environ):
+        request = self.request_class(environ)
+        return request
+
+
+class QuietHandler(WSGIHandler):
+    def other(self, environ):
+        return self.request_class(environ)
+
+
+class CustomHandler(WSGIHandler):
+    request_class = encoding.Other
+
+    def __call__(self, environ):
+        return self.request_class(environ)
+
+
+def get_path_info(environ):
+    return encoding.repercent_broken_unicode(environ)
+""",
+    "django/utils/__init__.py": "",
+    "django/utils/encoding.py": "def repercent_broken_unicode(path):\n    return path\n\n\n"
+    "class Other:\n    def __init__(self, environ):\n        self.environ = environ\n",
+}
+
+
+def test_a_class_held_in_a_class_attribute_is_built_by_self_attr_calls(tmp_path: Path) -> None:
+    from tests.codebase import LIBRARY, PROJECT
+
+    wsgi_py = "from django.core.handlers.wsgi import WSGIHandler\n\napplication = WSGIHandler()\n"
+    project = {**PROJECT, "shop/wsgi.py": wsgi_py}
+    _, index, _ = build(tmp_path, library={**LIBRARY, **HANDLERS}, project=project)
+    wsgi = "django.core.handlers.wsgi"
+    (init, other_init) = _scopes(index, f"{wsgi}.WSGIRequest.__init__",
+                                 "django.utils.encoding.Other.__init__")  # fmt: skip
+    code = index.code(wsgi)
+    assert code is not None
+    assert code.class_attrs[f"{wsgi}.WSGIHandler"] == {"request_class": f"{wsgi}.WSGIRequest"}
+    assert index.class_attr(f"{wsgi}.WSGIHandler", "request_class") == f"{wsgi}.WSGIRequest"
+    assert index.class_attr(f"{wsgi}.QuietHandler", "request_class") == f"{wsgi}.WSGIRequest"
+    assert index.class_attr(f"{wsgi}.WSGIHandler", "name") is None  # not a class
+    assert index.class_attr(f"{wsgi}.WSGIHandler", "__call__") is None  # a method
+    via = {(s.qualname, how) for s, _, how in index.callers(init)}
+    assert via == {(f"{wsgi}.WSGIHandler.__call__", "certain"),
+                   (f"{wsgi}.QuietHandler.other", "certain")}  # fmt: skip
+    # the subclass rebinds it: its call builds its own class, not WSGIRequest
+    assert {s.qualname for s, _, _ in index.callers(other_init)} == {
+        f"{wsgi}.CustomHandler.__call__"
+    }
+    (target, call) = _scopes(index, "django.utils.encoding.repercent_broken_unicode",
+                             f"{wsgi}.WSGIHandler.__call__")  # fmt: skip
+    found = index.shortest_path(target, certain_only=True, start_at={call.qualname})
+    assert found is not None
+    assert [s.qualname for s, _, _ in found] == [
+        call.qualname,
+        init.qualname,
+        f"{wsgi}.get_path_info",
+        target.qualname,
+    ]
