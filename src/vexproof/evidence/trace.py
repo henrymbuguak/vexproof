@@ -47,7 +47,9 @@ from vexproof.llm.types import BudgetExceededError, Message, ModelError, ModelRe
 from vexproof.prompts import load_prompt
 from vexproof.static.codeindex import CodeIndex, Scope
 
-PROMPT_VERSION = "trace_path.v6"  # v5 (typed edges, ADR 0016) plus targets with no candidate
+# v7: the model sees its turns left; earlier reviews' judgments are leads, not verdicts.
+# v6: v5 (typed edges, ADR 0016) plus targets with no candidate.
+PROMPT_VERSION = "trace_path.v7"
 PURPOSE = "trace_path"
 MAX_STEPS = TargetBudget().turns
 MAX_OUTPUT_TOKENS = 16_000
@@ -56,8 +58,9 @@ _RECORDED = 500  # characters of each tool result kept in a trace record
 
 # How a target's trace ended. With a model: accepted (uncertain hops judged plausible), found
 # (the model's search reached a path of certain hops), give_up, budget_exhausted, model_error.
-# Without one: certain, reviewed_earlier, no_model (a candidate awaits review), no_path,
-# not_loaded.
+# Without one: certain, no_model (a candidate awaits review), no_path, not_loaded.
+# reviewed_earlier (every uncertain hop judged in another review, accepted unseen) ended traces
+# before trace_path.v7; it stays so older findings read back.
 Stop = Literal[
     "certain", "reviewed_earlier", "accepted", "found", "give_up", "budget_exhausted",
     "model_error", "no_model", "no_path", "not_loaded",
@@ -154,6 +157,13 @@ def _result(call_id: str, text: str, *, error: bool = False) -> dict[str, Any]:
     if error:
         block["is_error"] = True
     return block
+
+
+def _left(record: TraceRecord, budget: TargetBudget) -> str:
+    left = budget.turns - record.turns
+    if left == 1:
+        return "\n\n[1 turn left: call accept or give_up now]"
+    return f"\n\n[{left} turns left]"
 
 
 def _brief(exc: Exception) -> str:
@@ -255,7 +265,7 @@ class Tracer:
                 self._done[qualname] = self._trace(qualname)
             return self._done[qualname]
 
-    def _trace(self, qualname: str) -> TraceOutcome:  # noqa: PLR0911 - one return per case
+    def _trace(self, qualname: str) -> TraceOutcome:
         target = self._index.scope(qualname)
         if target is None or not self._index.reach.is_reached(target.module):
             return TraceOutcome(
@@ -273,16 +283,6 @@ class Tracer:
             return self._loop(target, None)
         if first.path.possible_hops == 0:
             return self._certain(first.path, stop="certain")
-        open_hops = _uncertain(first.path) - set(self._approved)
-        if not open_hops:
-            reasons = dict.fromkeys(self._approved[h] for h in _uncertain(first.path))
-            return TraceOutcome(
-                first.path,
-                True,
-                "its uncertain hops were judged plausible in an earlier review: "
-                + " | ".join(reasons),
-                stop="reviewed_earlier",
-            )
         if self._caller is None:
             return TraceOutcome(
                 None,
@@ -337,7 +337,8 @@ class Tracer:
             record.count(reply)
             messages.append(Message.reply(reply))
             if not reply.tool_calls:
-                messages.append(Message("user", "Call one of the tools to continue."))
+                nudge = "Call one of the tools to continue." + _left(record, self._budget)
+                messages.append(Message("user", nudge))
                 continue
             results: list[dict[str, Any]] = []
             outcome: TraceOutcome | None = None
@@ -362,6 +363,11 @@ class Tracer:
                 results.append(_result(call.id, text))
             if outcome is not None:
                 return outcome
+            if results:  # the model sees its budget, so it can decide before running out
+                results[-1] = {
+                    **results[-1],
+                    "content": results[-1]["content"] + _left(record, self._budget),
+                }
             messages.append(Message("user", "", blocks=tuple(results)))
         what = "path review" if record.mode == "review" else "investigation"
         return TraceOutcome(
@@ -488,7 +494,7 @@ class Tracer:
             )
         else:
             parts += ["Current candidate path (verified hop by hop):", *self._path_lines(current)]
-        parts += ["", "Call one tool."]
+        parts += ["", f"You have {self._budget.turns} turns. Call one tool."]
         return "\n".join(parts)
 
     def _path_lines(self, path: VerifiedPath) -> list[str]:
@@ -497,12 +503,17 @@ class Tracer:
             mark = "start" if i == 0 else ("certain" if hop.certain else "POSSIBLE")
             if hop.via.endswith("_edge"):
                 mark = hop.via.removesuffix("_edge")  # a typed edge the model proposed
-            if mark == "POSSIBLE" and (
-                (path.hops[i - 1].symbol, path.hops[i - 1].line, hop.symbol) in self._approved
-            ):
-                mark = "reviewed"
+            earlier = None
+            if mark == "POSSIBLE":
+                earlier = self._approved.get(
+                    (path.hops[i - 1].symbol, path.hops[i - 1].line, hop.symbol)
+                )
             code = self._index.line(self._index.module_of(hop.symbol) or "", hop.line)
             lines.append(f"{i:>2} {mark:8} {hop.symbol}  [{hop.file}:{hop.line}]  {code[:100]}")
+            if earlier:  # a lead for this review, never a verdict (trace_path.v7)
+                lines.append(
+                    f"   (an earlier review of another path judged this hop plausible: {earlier})"
+                )
         return [*lines, "</code>"]
 
 
