@@ -541,6 +541,9 @@ class CodeIndex:
         # for a rule edge that enters a method of a known object (a routed view), the classes
         # `self` can be there: the path's later `self.` hops resolve on those classes only
         self.rule_self: dict[tuple[str, int, str], frozenset[str]] = {}
+        # for a rule edge that holds only for some classes of `self` in the caller (a field's
+        # validators): those classes; the hop is certain only when the path shows one of them
+        self.rule_caller_self: dict[tuple[str, int, str], frozenset[str]] = {}
 
     # -- lookups ------------------------------------------------------------------------------
 
@@ -858,6 +861,16 @@ class CodeIndex:
                 if key not in found or (how == "certain" and found[key][2] != "certain"):
                     found[key] = (scope, site, how)
         return sorted(found.values(), key=lambda item: (item[0].qualname, item[1].line))
+
+    def constructed(self, cls: str) -> bool:
+        """Does reachable code build `cls` or a subclass of it: `Cls(...)`, `mod.Cls(...)`?"""
+        self._build()
+        built = {cls, *self.subclasses(cls)}
+        for short in {c.rsplit(".", 1)[-1] for c in built}:
+            for _, site in self._by_name.get(short, []):
+                if site.kind == "call" and site.ref and self.resolve(site.ref) in built:
+                    return True
+        return False
 
     def ambiguity(self, target: Scope) -> int:
         """How many functions share `target`'s name: a call by that name may reach any of them."""
