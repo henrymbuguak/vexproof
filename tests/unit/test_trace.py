@@ -242,7 +242,7 @@ def test_avoiding_the_target_means_avoiding_its_caller(
     assert "no verified path with those constraints" in _said(live.requests[1])
 
 
-def test_an_approved_hop_is_a_lead_for_later_reviews_not_a_verdict(tmp_path: Path) -> None:
+def test_an_approved_hop_is_reused_by_later_paths(tmp_path: Path) -> None:
     from tests.codebase import LIBRARY
 
     plugin = (
@@ -255,34 +255,16 @@ def test_an_approved_hop_is_a_lead_for_later_reviews_not_a_verdict(tmp_path: Pat
         )
     )
     _, index, _ = build(tmp_path / "code", library={**LIBRARY, NO_REGISTRY: plugin})
-    stack, live = scripted_stack(
-        [_act("accept", reason="process gets IcoFile objects"), _act("give_up")], tmp_path
-    )
+    stack, live = scripted_stack([_act("accept", reason="process gets IcoFile objects")], tmp_path)
     tracer = Tracer(index, registry_edges(index), stack.caller)
     first = tracer.trace(FRAME)
     assert first.path is not None
     second = tracer.trace("PIL.IcoPlugin.IcoFile.unpack")  # same uncertain hop, then certain
-    assert second.path is None  # the second review judged the hop for its own path
-    assert len(live.requests) == 2
-    shown = _said(live.requests[1])
-    assert " POSSIBLE " in shown
-    assert (
-        "an earlier review of another path judged this hop plausible: process gets IcoFile" in shown
-    )
-
-
-def test_the_model_sees_its_turns_left_and_is_asked_to_decide_on_the_last(
-    loose_index: CodeIndex, tmp_path: Path
-) -> None:
-    from vexproof.llm.budget import TargetBudget
-
-    stack, live = scripted_stack([_act("source", name=FRAME)] * 3, tmp_path)
-    budget = TargetBudget(turns=3)
-    outcome = Tracer(loose_index, registry_edges(loose_index), stack.caller, budget).trace(FRAME)
-    assert outcome.stop == "budget_exhausted"
-    assert "You have 3 turns." in _said(live.requests[0])
-    assert "[2 turns left]" in _said(live.requests[1])
-    assert "[1 turn left: call accept or give_up now]" in _said(live.requests[2])
+    assert second.path is not None
+    assert second.reviewed
+    assert second.note.startswith("its uncertain hops were judged plausible in an earlier review")
+    assert second.note.endswith("process gets IcoFile objects")
+    assert len(live.requests) == 1  # no second review
 
 
 def test_avoids_accumulate_during_a_review(loose_index: CodeIndex, tmp_path: Path) -> None:
@@ -371,10 +353,7 @@ def test_tool_review_nudges_a_reply_without_a_call(loose_index: CodeIndex, tmp_p
         tmp_path,
     )
     assert tracer.trace(FRAME).path is not None
-    assert (
-        live.requests[1].messages[-1].content
-        == "Call one of the tools to continue.\n\n[11 turns left]"
-    )
+    assert live.requests[1].messages[-1].content == "Call one of the tools to continue."
 
 
 def test_tool_review_reports_bad_calls_and_skips_calls_after_the_end(
