@@ -32,6 +32,7 @@ from vexproof.static.django_routes import (
     server_entry_routes,
     view_routes,
 )
+from vexproof.static.django_validators import validator_routes
 
 MAX_HOPS = 30
 MAX_SEARCHES = 6
@@ -196,6 +197,14 @@ def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, 
         index.rule_edges[key] = (route.rule, route.note)
         if route.view:  # one line can route a shared handler for several views
             index.rule_self[key] = index.rule_self.get(key, frozenset()) | {route.view}
+    for found in validator_routes(index):
+        caller, callee = index.scope(found.caller), index.scope(found.callee)
+        if caller is None or callee is None:
+            continue
+        key = (caller.qualname, found.line, callee.qualname)
+        index.rule_edges[key] = (VALIDATOR_RULE, found.note)
+        index.rule_caller_self[key] = found.fields
+        edges.setdefault(callee.qualname, []).append((caller, found.line, VALIDATOR_RULE))
     for caller, line, callee in _translation_delegation(index):
         note = f"django.utils.translation hands {callee.name}() to trans_real (USE_I18N)"
         index.rule_edges[(caller.qualname, line, callee.qualname)] = (TRANS_RULE, note)
@@ -243,10 +252,9 @@ def _edge(
     """How `caller` reaches `callee` at `line`, or the reason it does not."""
     if not caller.start <= line <= caller.end:
         return f"line {line} is outside {caller.qualname}"
-    route = index.rule_edges.get((caller.qualname, line, callee.qualname))
-    if route is not None:
-        views = index.rule_self.get((caller.qualname, line, callee.qualname))
-        return _Hop(route[0], True, _SEP.join(sorted(views)) if views else None)
+    routed = _route_hop((caller.qualname, line, callee.qualname), callee, index, self_type)
+    if routed is not None:
+        return routed
     best: _Hop | None = None
     for site in caller.sites:
         if site.line != line:
@@ -278,6 +286,38 @@ def _edge(
 
 
 _SEP = "|"  # self_type may name several classes: `self` is exactly one of them
+VALIDATOR_RULE = "django_field_validators"
+
+
+def _route_hop(
+    key: tuple[str, int, str], callee: Scope, index: CodeIndex, self_type: str | None
+) -> _Hop | str | None:
+    """The hop a framework route gives, if `key` is one."""
+    route = index.rule_edges.get(key)
+    if route is None:
+        return None
+    needs = index.rule_caller_self.get(key)
+    if needs is not None:
+        return _caller_self_hop(route[0], needs, callee, index, self_type)
+    views = index.rule_self.get(key)
+    return _Hop(route[0], True, _SEP.join(sorted(views)) if views else None)
+
+
+def _caller_self_hop(
+    rule: str, needs: frozenset[str], callee: Scope, index: CodeIndex, self_type: str | None
+) -> _Hop | str:
+    """A rule edge that holds only when `self` in the caller is one of `needs` (or a subclass):
+    certain when the path shows that, possible when the class of `self` is unknown."""
+    inside = callee.cls  # the validator object: `self` in its __call__
+    if not self_type:
+        return _Hop(rule, False, inside)
+    fits = [any(t == n or t in index.subclasses(n) for n in needs) for t in self_type.split(_SEP)]
+    if all(fits):
+        return _Hop(rule, True, inside)
+    if any(fits):
+        return _Hop(rule, False, inside)
+    names = ", ".join(sorted(n.rsplit(".", 1)[-1] for n in needs))
+    return f"{rule} holds only when self is a {names}, not a {self_type.replace(_SEP, ' or ')}"
 
 
 def _dispatches(index: CodeIndex, self_type: str, callee: Scope) -> bool:
