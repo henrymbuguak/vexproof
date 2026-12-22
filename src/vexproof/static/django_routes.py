@@ -23,6 +23,11 @@ The second route is the admin login page. Mounting the admin site serves `login/
 its own `login_form`; that form's `clean()` (inherited from `AuthenticationForm`) checks the
 username and password a visitor typed. Reported when the admin site is mounted and project code
 never assigns `login_form`.
+
+The fourth route is the server's entry. A project module that builds its application with
+`get_wsgi_application()` (or `get_asgi_application()`) hands the handler to the server, which
+calls the handler's `__call__` for every request: the route runs from that project line to
+`WSGIHandler.__call__` (or `ASGIHandler.__call__`), where Django builds the request object.
 """
 
 from __future__ import annotations
@@ -38,6 +43,10 @@ MODEL_FILE_FIELDS = {
     "django.db.models.fields.files.FileField": "django.forms.fields.FileField",
 }
 _ADMIN = "django.contrib.admin"
+SERVER_ENTRIES = {
+    "django.core.wsgi.get_wsgi_application": "django.core.handlers.wsgi.WSGIHandler",
+    "django.core.asgi.get_asgi_application": "django.core.handlers.asgi.ASGIHandler",
+}
 
 
 @dataclass(frozen=True)
@@ -160,6 +169,33 @@ def _sets_login_form(index: CodeIndex) -> bool:
 
 
 ADMIN_LOGIN_FORM = "django.contrib.admin.forms.AdminAuthenticationForm"
+
+
+def server_entry_routes(index: CodeIndex) -> list[Route]:
+    """The project's WSGI or ASGI application: the server calls its handler for every request."""
+    routes: list[Route] = []
+    for module, tree, bindings, rel in _modules(index):
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            built = index.resolve(_dotted(node.func, bindings))
+            handler = SERVER_ENTRIES.get(built)
+            owner = index.mro_owner(handler, "__call__") if handler else None
+            if owner is None:
+                continue
+            routes.append(
+                Route(
+                    caller=module,
+                    line=node.lineno,
+                    callee=f"{owner}.__call__",
+                    rule="django_server_entry",
+                    note=(
+                        f"{rel}:{node.lineno} builds the application the server runs; "
+                        f"the server calls {owner}.__call__ for every request"
+                    ),
+                )
+            )
+    return routes
 
 
 def admin_login_routes(index: CodeIndex) -> list[Route]:

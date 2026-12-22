@@ -397,3 +397,73 @@ class TemplateDetailView(TemplateView):
     ]  # fmt: skip
     other = "django.contrib.admindocs.views.TemplateDetailView.get_context_data"
     assert find_path(index.scope(other), index, edges).path is None  # type: ignore[arg-type]
+
+
+SERVER = {
+    "django/core/__init__.py": "",
+    "django/core/wsgi.py": """\
+from django.core.handlers.wsgi import WSGIHandler
+
+
+def get_wsgi_application():
+    return WSGIHandler()
+""",
+    "django/core/handlers/__init__.py": "",
+    "django/core/handlers/base.py": "class BaseHandler:\n    def load_middleware(self):\n"
+    "        return None\n",
+    "django/core/handlers/wsgi.py": """\
+from django.core.handlers import base
+from django.utils.encoding import repercent_broken_unicode
+
+
+class WSGIRequest:
+    def __init__(self, environ):
+        self.path_info = get_path_info(environ)
+
+
+class WSGIHandler(base.BaseHandler):
+    request_class = WSGIRequest
+
+    def __init__(self):
+        self.load_middleware()
+
+    def __call__(self, environ, start_response):
+        request = self.request_class(environ)
+        return request
+
+
+def get_path_info(environ):
+    return repercent_broken_unicode(environ)
+""",
+    "django/utils/__init__.py": "",
+    "django/utils/encoding.py": "def repercent_broken_unicode(path):\n    return path\n",
+}
+REPERCENT = "django.utils.encoding.repercent_broken_unicode"
+
+
+def test_the_wsgi_application_routes_every_request_to_its_handler(tmp_path: Path) -> None:
+    from vexproof.evidence.paths import find_path
+    from vexproof.static.django_routes import server_entry_routes
+
+    wsgi = (
+        "import os\n\nfrom django.core.wsgi import get_wsgi_application\n\n"
+        "application = get_wsgi_application()\n"
+    )
+    library = {**LIBRARY, **DJANGO, **SERVER}
+    index = build(tmp_path / "a", library=library, project={**PROJECT, "shop/wsgi.py": wsgi})[1]
+    (route,) = server_entry_routes(index)
+    assert (route.caller, route.line, route.callee, route.rule) == (
+        "shop.wsgi",
+        5,
+        "django.core.handlers.wsgi.WSGIHandler.__call__",
+        "django_server_entry",
+    )
+    found = find_path(index.scope(REPERCENT), index, registry_edges(index))  # type: ignore[arg-type]
+    assert found.path is not None, found.rejected
+    hops = [(h.symbol, h.via, h.certain) for h in found.path.hops]
+    assert all(certain for _, _, certain in hops), hops
+    assert ("django.core.handlers.wsgi.WSGIHandler.__call__", "django_server_entry", True) in hops
+    assert hops[-1][0] == REPERCENT
+    # no application built in project code: no route, and the request path is not reached
+    index = build(tmp_path / "b", library=library, project=PROJECT)[1]
+    assert server_entry_routes(index) == []

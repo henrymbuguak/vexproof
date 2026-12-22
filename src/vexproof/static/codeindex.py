@@ -106,6 +106,8 @@ class ModuleCode:
     registrations: dict[str, set[str]]  # register_open etc. -> names passed to it
     bindings: dict[str, str] = field(default_factory=dict)  # name -> dotted path
     star_imports: list[str] = field(default_factory=list)  # modules imported with `import *`
+    # class body `attr = SomeClass`: class dotted name -> {attr: the dotted path it names}
+    class_attrs: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 # -- parsing ------------------------------------------------------------------------------------
@@ -150,6 +152,30 @@ def _bindings(tree: ast.Module, module: str, is_package: bool) -> dict[str, str]
     for node in tree.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             found[node.name] = f"{module}.{node.name}"
+    return found
+
+
+def _class_attrs(
+    node: ast.ClassDef, module: str, ctx: _Context, defined: set[str]
+) -> dict[str, str]:
+    """Class-body `attr = Name` or `attr = mod.Name`: what the attribute refers to.
+
+    `request_class = WSGIRequest` in Django's WSGIHandler, later called as
+    `self.request_class(environ)`. Whether the name is a class is decided by the index.
+    """
+    found: dict[str, str] = {}
+    for stmt in node.body:
+        if not (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Name | ast.Attribute)
+        ):
+            continue
+        value = stmt.value
+        ref = f"{module}.{value.id}" if isinstance(value, ast.Name) and value.id in defined else ""
+        if ref := ref or _dotted(value, ctx):
+            found[stmt.targets[0].id] = ref
     return found
 
 
@@ -388,6 +414,8 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
     classes: dict[str, list[str]] = {}
     registrations: dict[str, set[str]] = {}
     module_level: list[ast.AST] = []
+    class_attrs: dict[str, dict[str, str]] = {}
+    defined = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
 
     def visit(
         body: list[ast.stmt], prefix: str, cls: str | None, attr_types: dict[str, str]
@@ -401,6 +429,8 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
                     n for n in node.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
                 ]
                 own = _assign_types(methods, _self_attr, base_ctx)
+                if attrs := _class_attrs(node, module, base_ctx, defined):
+                    class_attrs[dotted] = attrs
                 visit(node.body, f"{prefix}{node.name}.", dotted, own)
             elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 qualname = f"{module}.{prefix}{node.name}"
@@ -451,6 +481,7 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
         registrations,
         bindings,
         _star_imports(tree, module, is_package),
+        class_attrs,
     )
 
 
@@ -468,6 +499,7 @@ class CodeIndex:
         self._children: dict[str, set[str]] = {}
         self._parents: dict[str, list[str]] = {}
         self._classes: set[str] = set()
+        self._attr_names: dict[str, set[str]] = {}  # class -> class attributes that hold it
         self._built = False
         self._lock = threading.RLock()
         # framework routes found in project code: (caller, line, callee) -> (rule, explanation)
@@ -523,6 +555,11 @@ class CodeIndex:
                     for site in scope.sites:
                         self._by_name.setdefault(site.name, []).append((scope.qualname, site))
                 self._classes |= set(code.classes)
+            for module in sorted(self.reach.reached):
+                code = self.code(module)
+                for attrs in (code.class_attrs if code else {}).values():
+                    for name, ref in attrs.items():
+                        self._attr_names.setdefault(self.resolve(ref), set()).add(name)
             for module in sorted(self.reach.reached):
                 code = self.code(module)
                 for cls, bases in (code.classes if code else {}).items():
@@ -603,6 +640,31 @@ class CodeIndex:
             stack.extend(reversed(self._parents.get(current, [])))
         return None
 
+    def class_attr(self, cls: str, name: str) -> str | None:
+        """The class that `self.<name>` holds in an instance of `cls`, if a class body binds it.
+
+        Found the way an instance looks it up: `cls`, then its bases in order. A method of that
+        name met first wins, and an attribute naming something other than a class is None.
+        """
+        self._build()
+        seen: set[str] = set()
+        stack = [cls]
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            if self.defines(current, name):
+                return None
+            module = self.module_of(current)
+            code = self.code(module) if module else None
+            ref = code.class_attrs.get(current, {}).get(name) if code else None
+            if ref is not None:
+                held = self.resolve(ref)
+                return held if self.is_class(held) else None
+            stack.extend(reversed(self._parents.get(current, [])))
+        return None
+
     def dispatches_to(self, cls: str, target: Scope, *, exact: bool = False) -> bool:
         """Can calling `target.name` on an instance of `cls` run `target`?
 
@@ -670,6 +732,10 @@ class CodeIndex:
             return "certain" if owner == cls else None
         if site.kind != "call":
             return None
+        if site.recv == "self" and own:  # self.request_class(...), `request_class = WSGIRequest`
+            held = self.class_attr(own, site.name)
+            if held is not None:
+                return "certain" if held == cls or held in self.subclasses(cls) else None
         built = self.resolve(site.ref) if site.ref else ""
         if built:  # instantiation of the class or a subclass
             return "certain" if built == cls or built in self.subclasses(cls) else None
@@ -708,7 +774,10 @@ class CodeIndex:
     def _candidate_names(self, target: Scope) -> set[str]:
         names = {target.name, target.qualname}
         if target.cls and target.name in _CONSTRUCTORS:
-            names |= {c.rsplit(".", 1)[-1] for c in {target.cls, *self.subclasses(target.cls)}}
+            built = {target.cls, *self.subclasses(target.cls)}
+            names |= {c.rsplit(".", 1)[-1] for c in built}
+            self._build()
+            names |= {a for c in built for a in self._attr_names.get(c, ())}
         if target.cls and target.name in _FRAMEWORK_ENTRIES:
             names |= {target.cls, *self.subclasses(target.cls)}  # dotted strings naming the class
         return names
