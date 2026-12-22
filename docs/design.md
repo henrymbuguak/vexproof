@@ -673,7 +673,7 @@ Phase 2 opens with the inventory, because the benchmark's labels showed what the
 - [x] Run the loop, one target at a time in report order, on targets with no candidate path; add per-target budgets and trace recording (`trace_path.v6`: the same loop investigates with no candidate, and a search that lands on certain hops ends it; caps of 12 turns, 150,000 input tokens and 300 live seconds per target, set by `VEXPROOF_TRACE_MAX_*`, stop as `budget_exhausted`; every loop's steps, stop and usage go to the `traces` section of `findings.json`. measured on the tuning set: no verdict changes, `eval/results/phase2-investigation-tuning.md`)
 - [ ] Add version-drift mapping with its similarity check
 - [ ] Move the Django notes into framework files
-- [ ] Run the benchmark with and without each addition
+- [ ] Run the benchmark with and without each addition (the project outline and wiring rules, #76 and #77: 8 more reachable verdicts labelled reachable, false alarms unchanged, `eval/results/phase2-wiring-rules-tuning.md`)
 
 Acceptance: no advisory labelled reachable on the tuning set goes unraised; the picked-but-no-path group on the tuning set is halved; zero new false clears, whether contradicted by a run or labelled reachable; every agent verdict has a verifier-written evidence chain.
 
