@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from vexproof.domain import Hop
 from vexproof.static.codeindex import CodeIndex, Scope, Site
+from vexproof.static.django_requests import request_routes
 from vexproof.static.django_routes import (
     admin_login_routes,
     admin_upload_routes,
@@ -185,6 +186,7 @@ def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, 
         *admin_login_routes(index),
         *view_routes(index),
         *server_entry_routes(index),
+        *request_routes(index),
     ]
     for route in routes:
         caller, callee = index.scope(route.caller), index.scope(route.callee)

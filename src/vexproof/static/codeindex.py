@@ -108,6 +108,8 @@ class ModuleCode:
     star_imports: list[str] = field(default_factory=list)  # modules imported with `import *`
     # class body `attr = SomeClass`: class dotted name -> {attr: the dotted path it names}
     class_attrs: dict[str, dict[str, str]] = field(default_factory=dict)
+    # properties: class dotted name -> {attribute: the method that runs when it is read}
+    properties: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 # -- parsing ------------------------------------------------------------------------------------
@@ -176,6 +178,34 @@ def _class_attrs(
         ref = f"{module}.{value.id}" if isinstance(value, ast.Name) and value.id in defined else ""
         if ref := ref or _dotted(value, ctx):
             found[stmt.targets[0].id] = ref
+    return found
+
+
+_PROPERTY_DECORATORS = {"property", "cached_property"}
+
+
+def _properties(node: ast.ClassDef) -> dict[str, str]:
+    """Attributes whose read runs a method: `@property def x`, or `x = property(getter, ...)`.
+
+    Django's WSGIRequest has `POST = property(_get_post, _set_post)`: reading `request.POST`
+    runs `_get_post`, which parses the request body.
+    """
+    found: dict[str, str] = {}
+    for stmt in node.body:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef) and any(
+            _terminal(d) in _PROPERTY_DECORATORS for d in stmt.decorator_list
+        ):
+            found[stmt.name] = stmt.name
+        elif (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Call)
+            and _terminal(stmt.value.func) in _PROPERTY_DECORATORS
+            and stmt.value.args
+            and isinstance(stmt.value.args[0], ast.Name)
+        ):
+            found[stmt.targets[0].id] = stmt.value.args[0].id
     return found
 
 
@@ -415,6 +445,7 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
     registrations: dict[str, set[str]] = {}
     module_level: list[ast.AST] = []
     class_attrs: dict[str, dict[str, str]] = {}
+    properties: dict[str, dict[str, str]] = {}
     defined = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
 
     def visit(
@@ -431,6 +462,8 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
                 own = _assign_types(methods, _self_attr, base_ctx)
                 if attrs := _class_attrs(node, module, base_ctx, defined):
                     class_attrs[dotted] = attrs
+                if props := _properties(node):
+                    properties[dotted] = props
                 visit(node.body, f"{prefix}{node.name}.", dotted, own)
             elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 qualname = f"{module}.{prefix}{node.name}"
@@ -482,6 +515,7 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
         bindings,
         _star_imports(tree, module, is_package),
         class_attrs,
+        properties,
     )
 
 
@@ -665,6 +699,30 @@ class CodeIndex:
             if ref is not None:
                 held = self.resolve(ref)
                 return held if self.is_class(held) else None
+            stack.extend(reversed(self._parents.get(current, [])))
+        return None
+
+    def property_getter(self, cls: str, name: str) -> str | None:
+        """The method that runs when `<instance of cls>.<name>` is read, if it is a property.
+
+        Looked up the way an instance looks it up; a plain method of that name met first, or no
+        definition at all, is None.
+        """
+        self._build()
+        seen: set[str] = set()
+        stack = [cls]
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            module = self.module_of(current)
+            code = self.code(module) if module else None
+            getter = code.properties.get(current, {}).get(name) if code else None
+            if getter is not None:
+                return f"{current}.{getter}" if self.defines(current, getter) else None
+            if self.defines(current, name):
+                return None
             stack.extend(reversed(self._parents.get(current, [])))
         return None
 
