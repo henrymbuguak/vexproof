@@ -35,8 +35,10 @@ from vexproof.static.django_routes import (
     view_routes,
 )
 from vexproof.static.django_validators import validator_routes
+from vexproof.static.guards import guarded_calls
 from vexproof.static.pillow_decoders import decoder_steps
 from vexproof.static.steps import LibraryStep
+from vexproof.static.thumbnails import thumbnail_steps
 
 MAX_HOPS = 30
 MAX_SEARCHES = 6
@@ -63,11 +65,9 @@ class VerifiedPath:
 def route_notes(path: VerifiedPath, index: CodeIndex) -> list[str]:
     """Explanations of the framework routes a path takes."""
     hops = path.hops
-    return [
-        index.rule_edges[key][1]
-        for i in range(1, len(hops))
-        if (key := (hops[i - 1].symbol, hops[i - 1].line, hops[i].symbol)) in index.rule_edges
-    ]
+    keys = [(hops[i - 1].symbol, hops[i - 1].line, hops[i].symbol) for i in range(1, len(hops))]
+    notes = {**index.guards, **{k: note for k, (_, note) in index.rule_edges.items()}}
+    return [notes[key] for key in keys if key in notes]
 
 
 @dataclass(frozen=True)
@@ -212,7 +212,8 @@ def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, 
         index.rule_edges[key] = (VALIDATOR_RULE, found.note)
         index.rule_caller_self[key] = found.fields
         edges.setdefault(callee.qualname, []).append((caller, found.line, VALIDATOR_RULE))
-    _register_steps(index, [*steps, *decoder_steps(index)], edges)
+    _register_steps(index, [*steps, *decoder_steps(index), *thumbnail_steps(index)], edges)
+    index.guards.update(guarded_calls(index))
     for caller, line, callee in _translation_delegation(index):
         note = f"django.utils.translation hands {callee.name}() to trans_real (USE_I18N)"
         index.rule_edges[(caller.qualname, line, callee.qualname)] = (TRANS_RULE, note)
@@ -317,6 +318,8 @@ def _edge(
         if best is None or (hop.certain and not best.certain):
             best = hop
     if best is not None:
+        if best.certain and (caller.qualname, line, callee.qualname) in index.guards:
+            return _Hop(best.via, False, best.self_type)  # runs only on a condition: review it
         return best
     ruled = _rule_hop(caller, callee, index, self_type)
     if ruled is not None:
