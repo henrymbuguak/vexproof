@@ -293,11 +293,22 @@ def _edge(
             continue  # a rule says what the receiver is: a name-only match does not count
         if (
             site.recv == "self"
+            and site.name == callee.name  # self.method(), not self.held_class(...)
             and self_type
             and callee.cls
             and not _dispatches(index, self_type, callee)
         ):
             continue  # self is exactly a `self_type`: only the method its class resolves to
+        if (
+            site.kind == "store"
+            and site.recv == "self"
+            and self_type
+            and not any(
+                index.property_setter(t, site.name) == callee.qualname
+                for t in self_type.split(_SEP)
+            )
+        ):
+            continue  # `self.x = ...` runs the setter only if the class of self has that property
         hop = _Hop(site.kind, how == "certain", _next_self_type(site, callee, self_type, index))
         if best is None or (hop.certain and not best.certain):
             best = hop

@@ -40,7 +40,7 @@ from typing import Literal
 
 from vexproof.static.modules import ModuleReach
 
-SiteKind = Literal["call", "attr", "name", "string"]
+SiteKind = Literal["call", "attr", "name", "string", "store"]  # store: `x.attr = ...`
 Certainty = Literal["certain", "possible"]
 BARE = "-"
 LITERAL = "#literal"
@@ -110,6 +110,8 @@ class ModuleCode:
     class_attrs: dict[str, dict[str, str]] = field(default_factory=dict)
     # properties: class dotted name -> {attribute: the method that runs when it is read}
     properties: dict[str, dict[str, str]] = field(default_factory=dict)
+    # property setters: class dotted name -> {attribute: the method that runs when it is set}
+    setters: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 # -- parsing ------------------------------------------------------------------------------------
@@ -206,6 +208,33 @@ def _properties(node: ast.ClassDef) -> dict[str, str]:
             and isinstance(stmt.value.args[0], ast.Name)
         ):
             found[stmt.targets[0].id] = stmt.value.args[0].id
+    return found
+
+
+def _setters(node: ast.ClassDef) -> dict[str, str]:
+    """Attributes whose assignment runs a method: `@x.setter def x`, or `x = property(g, s)`.
+
+    Django's UploadedFile has `name = property(_get_name, _set_name)`: `File.__init__`'s
+    `self.name = name` runs `_set_name` on an upload, which sanitizes the file name.
+    """
+    found: dict[str, str] = {}
+    for stmt in node.body:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef):
+            for d in stmt.decorator_list:
+                if isinstance(d, ast.Attribute) and d.attr == "setter":
+                    found[stmt.name] = stmt.name
+        elif (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and isinstance(stmt.value, ast.Call)
+            and _terminal(stmt.value.func) == "property"
+        ):
+            call = stmt.value
+            fset = call.args[1] if len(call.args) > 1 else None
+            fset = next((k.value for k in call.keywords if k.arg == "fset"), fset)
+            if isinstance(fset, ast.Name):
+                found[stmt.targets[0].id] = fset.id
     return found
 
 
@@ -362,6 +391,20 @@ def _receiver(node: ast.Attribute, ctx: _Context, imported: set[str]) -> str:  #
     return ""
 
 
+def _attr_site(
+    node: ast.Attribute, called: set[int], ctx: _Context, imported: set[str]
+) -> Site | None:
+    """A read of `x.attr` (not a call: those are call sites) or an assignment to it."""
+    if isinstance(node.ctx, ast.Load) and id(node) not in called:
+        kind: SiteKind = "attr"
+    elif isinstance(node.ctx, ast.Store):
+        kind = "store"
+    else:
+        return None
+    line = node.end_lineno or node.lineno
+    return Site(line, node.attr, kind, _receiver(node, ctx, imported), _dotted(node, ctx))
+
+
 def _sites(nodes: Iterable[ast.AST], ctx: _Context) -> list[Site]:
     found: set[Site] = set()
     imported_here = {
@@ -391,11 +434,9 @@ def _sites(nodes: Iterable[ast.AST], ctx: _Context) -> list[Site]:
                 found.add(Site(func.lineno, func.id, "call", BARE, _dotted(func, ctx)))
     for root in nodes:
         for node in ast.walk(root):
-            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
-                if id(node) not in called:
-                    recv = _receiver(node, ctx, imported_here)
-                    line = node.end_lineno or node.lineno
-                    found.add(Site(line, node.attr, "attr", recv, _dotted(node, ctx)))
+            if isinstance(node, ast.Attribute):
+                if (site := _attr_site(node, called, ctx, imported_here)) is not None:
+                    found.add(site)
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
                 if is_binding(node.id):
                     found.add(Site(node.lineno, node.id, "name", BARE, _dotted(node, ctx)))
@@ -446,7 +487,13 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
     module_level: list[ast.AST] = []
     class_attrs: dict[str, dict[str, str]] = {}
     properties: dict[str, dict[str, str]] = {}
+    setters: dict[str, dict[str, str]] = {}
     defined = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
+    facts: list[tuple[dict[str, dict[str, str]], Callable[[ast.ClassDef], dict[str, str]]]] = [
+        (class_attrs, lambda node: _class_attrs(node, module, base_ctx, defined)),
+        (properties, _properties),
+        (setters, _setters),
+    ]
 
     def visit(
         body: list[ast.stmt], prefix: str, cls: str | None, attr_types: dict[str, str]
@@ -460,10 +507,9 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
                     n for n in node.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
                 ]
                 own = _assign_types(methods, _self_attr, base_ctx)
-                if attrs := _class_attrs(node, module, base_ctx, defined):
-                    class_attrs[dotted] = attrs
-                if props := _properties(node):
-                    properties[dotted] = props
+                for kept, read in facts:
+                    if found := read(node):
+                        kept[dotted] = found
                 visit(node.body, f"{prefix}{node.name}.", dotted, own)
             elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 qualname = f"{module}.{prefix}{node.name}"
@@ -516,6 +562,7 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
         _star_imports(tree, module, is_package),
         class_attrs,
         properties,
+        setters,
     )
 
 
@@ -534,6 +581,7 @@ class CodeIndex:
         self._parents: dict[str, list[str]] = {}
         self._classes: set[str] = set()
         self._attr_names: dict[str, set[str]] = {}  # class -> class attributes that hold it
+        self._setter_names: dict[str, set[str]] = {}  # setter method -> attributes it sets
         self._built = False
         self._lock = threading.RLock()
         # framework routes found in project code: (caller, line, callee) -> (rule, explanation)
@@ -597,9 +645,8 @@ class CodeIndex:
                 self._classes |= set(code.classes)
             for module in sorted(self.reach.reached):
                 code = self.code(module)
-                for attrs in (code.class_attrs if code else {}).values():
-                    for name, ref in attrs.items():
-                        self._attr_names.setdefault(self.resolve(ref), set()).add(name)
+                if code is not None:
+                    self._note_class_facts(code)
             for module in sorted(self.reach.reached):
                 code = self.code(module)
                 for cls, bases in (code.classes if code else {}).items():
@@ -607,6 +654,14 @@ class CodeIndex:
                     for base in self._parents[cls]:
                         self._children.setdefault(base, set()).add(cls)
             self._built = True
+
+    def _note_class_facts(self, code: ModuleCode) -> None:
+        for attrs in code.class_attrs.values():
+            for name, ref in attrs.items():
+                self._attr_names.setdefault(self.resolve(ref), set()).add(name)
+        for cls, sets in code.setters.items():
+            for name, method in sets.items():
+                self._setter_names.setdefault(f"{cls}.{method}", set()).add(name)
 
     def resolve(self, dotted: str, depth: int = 6) -> str:
         """Follow re-exports: `django.forms.Form` -> `django.forms.forms.Form`.
@@ -729,6 +784,26 @@ class CodeIndex:
             stack.extend(reversed(self._parents.get(current, [])))
         return None
 
+    def property_setter(self, cls: str, name: str) -> str | None:
+        """The method that runs when `<instance of cls>.<name> = ...` is assigned, if any."""
+        self._build()
+        seen: set[str] = set()
+        stack = [cls]
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            module = self.module_of(current)
+            code = self.code(module) if module else None
+            setter = code.setters.get(current, {}).get(name) if code else None
+            if setter is not None:
+                return f"{current}.{setter}" if self.defines(current, setter) else None
+            if code and name in code.properties.get(current, {}):
+                return None  # a read-only property
+            stack.extend(reversed(self._parents.get(current, [])))
+        return None
+
     def dispatches_to(self, cls: str, target: Scope, *, exact: bool = False) -> bool:
         """Can calling `target.name` on an instance of `cls` run `target`?
 
@@ -753,6 +828,8 @@ class CodeIndex:
             return None  # module-level code runs on import; module reach covers it
         if site.kind == "string":
             return self._string_edge(target, site)
+        if site.kind == "store":
+            return self._store_edge(target, site, caller)
         if target.cls is None:
             return self._function_edge(target, site)
         if target.name in _CONSTRUCTORS:
@@ -776,6 +853,22 @@ class CodeIndex:
         if named != target.cls and named not in self.subclasses(target.cls):
             return None
         return "certain" if target.name in _CONSTRUCTORS else "possible"
+
+    def _store_edge(self, target: Scope, site: Site, caller: Scope | None) -> Certainty | None:
+        """`x.<name> = ...` runs a property setter: certain when the class of `x` resolves
+        `<name>` to `target` (or, for `self`, a subclass does), possible when `x` is unknown."""
+        if target.cls is None or site.name not in self._setter_names.get(target.qualname, ()):
+            return None
+        own = caller.cls if caller else None
+        known = self.resolve(site.recv[1:]) if site.recv.startswith("@") else ""
+        if site.recv == "self" and own:  # what own resolves, or an override in a subclass
+            sets = self.property_setter(own, site.name) == target.qualname
+            holds = sets or target.cls in self.subclasses(own)
+        elif known and self.is_class(known):
+            holds = self.property_setter(known, site.name) == target.qualname
+        else:
+            return "possible" if site.recv == "" or known else None
+        return "certain" if holds else None
 
     def _function_edge(self, target: Scope, site: Site) -> Certainty | None:
         """A module-level function: called or passed by name, or as module.function."""
@@ -837,6 +930,8 @@ class CodeIndex:
 
     def _candidate_names(self, target: Scope) -> set[str]:
         names = {target.name, target.qualname}
+        self._build()
+        names |= self._setter_names.get(target.qualname, set())
         if target.cls and target.name in _CONSTRUCTORS:
             built = {target.cls, *self.subclasses(target.cls)}
             names |= {c.rsplit(".", 1)[-1] for c in built}

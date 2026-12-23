@@ -193,6 +193,7 @@ def server_entry_routes(index: CodeIndex) -> list[Route]:
                         f"{rel}:{node.lineno} builds the application the server runs; "
                         f"the server calls {owner}.__call__ for every request"
                     ),
+                    view=handler or "",  # exactly this handler: no subclass's override runs
                 )
             )
     return routes

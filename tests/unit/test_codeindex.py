@@ -321,3 +321,115 @@ def test_a_class_held_in_a_class_attribute_is_built_by_self_attr_calls(tmp_path:
         f"{wsgi}.get_path_info",
         target.qualname,
     ]
+
+
+UPLOADS = {
+    "django/__init__.py": "",
+    "django/core/__init__.py": "",
+    "django/core/files/__init__.py": "",
+    "django/core/files/base.py": """\
+class File:
+    def __init__(self, file, name=None):
+        self.file = file
+        self.name = name
+""",
+    "django/core/files/uploadedfile.py": """\
+from django.core.files.base import File
+
+
+class UploadedFile(File):
+    def _get_name(self):
+        return self._name
+
+    def _set_name(self, name):
+        self._name = name.replace("/", "")
+
+    name = property(_get_name, _set_name)
+
+
+class InMemoryUploadedFile(UploadedFile):
+    def __init__(self, file, name):
+        super().__init__(file, name)
+
+
+class Label:
+    @property
+    def text(self):
+        return self._text
+
+    @text.setter
+    def text(self, value):
+        self._text = value
+
+    @property
+    def size(self):
+        return 0
+
+
+def relabel(label: Label, anything):
+    label.text = "x"
+    anything.name = "y"
+    label.size = 1
+""",
+}
+
+
+def test_an_assignment_to_a_property_runs_its_setter(tmp_path: Path) -> None:
+    from tests.codebase import LIBRARY
+
+    uploads = "django.core.files.uploadedfile"
+    project = {"shop/__init__.py": "", "shop/up.py": f"import {uploads}\n"}
+    _, index, _ = build(tmp_path, library={**LIBRARY, **UPLOADS}, project=project)
+    code = index.code(uploads)
+    assert code is not None
+    assert code.setters == {
+        f"{uploads}.UploadedFile": {"name": "_set_name"},
+        f"{uploads}.Label": {"text": "text"},
+    }
+    assert index.property_setter(f"{uploads}.InMemoryUploadedFile", "name") == (
+        f"{uploads}.UploadedFile._set_name"
+    )
+    assert index.property_setter(f"{uploads}.Label", "size") is None  # read-only
+    assert index.property_setter("django.core.files.base.File", "name") is None  # plain attribute
+    (set_name, set_text) = _scopes(index, f"{uploads}.UploadedFile._set_name",
+                                   f"{uploads}.Label.text")  # fmt: skip
+    via = {(s.qualname, how) for s, _, how in index.callers(set_name)}
+    # File.__init__ sets self.name: an UploadedFile overrides it with the property
+    assert via == {
+        ("django.core.files.base.File.__init__", "certain"),
+        (f"{uploads}.relabel", "possible"),  # anything.name: the class is unknown
+    }
+    assert {(s.qualname, how) for s, _, how in index.callers(set_text)} >= {
+        (f"{uploads}.relabel", "certain")  # label: Label
+    }
+
+
+def test_a_self_assignment_runs_the_setter_only_for_a_class_with_that_property(
+    tmp_path: Path,
+) -> None:
+    from tests.codebase import LIBRARY
+    from vexproof.evidence.paths import Step, VerifiedPath, verify_path
+
+    up = (
+        "from django.core.files.base import File\n"
+        "from django.core.files.uploadedfile import InMemoryUploadedFile\n\n\n"
+        "def plain(f):\n    return File(f, 'n')\n\n\n"
+        "def upload(f):\n    return InMemoryUploadedFile(f, 'n')\n"
+    )
+    project = {"shop/__init__.py": "", "shop/up.py": up}
+    _, index, _ = build(tmp_path, library={**LIBRARY, **UPLOADS}, project=project)
+    set_name = "django.core.files.uploadedfile.UploadedFile._set_name"
+    tail = [Step("django.core.files.base.File.__init__", 4), Step(set_name, 8)]
+    uploaded = verify_path(
+        [
+            Step("shop.up.upload", 10),
+            Step("django.core.files.uploadedfile.InMemoryUploadedFile.__init__", 16),
+            *tail,
+        ],
+        set_name,
+        index,
+    )
+    assert isinstance(uploaded, VerifiedPath), uploaded
+    assert all(h.certain for h in uploaded.hops)
+    plain = verify_path([Step("shop.up.plain", 6), *tail], set_name, index)
+    assert not isinstance(plain, VerifiedPath)  # a File has no name property

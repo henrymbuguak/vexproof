@@ -458,6 +458,7 @@ def test_the_wsgi_application_routes_every_request_to_its_handler(tmp_path: Path
         "django.core.handlers.wsgi.WSGIHandler.__call__",
         "django_server_entry",
     )
+    assert route.view == "django.core.handlers.wsgi.WSGIHandler"  # exactly: no subclass runs
     found = find_path(index.scope(REPERCENT), index, registry_edges(index))  # type: ignore[arg-type]
     assert found.path is not None, found.rejected
     hops = [(h.symbol, h.via, h.certain) for h in found.path.hops]
