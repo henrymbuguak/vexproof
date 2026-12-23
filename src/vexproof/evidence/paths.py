@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from vexproof.domain import Hop
 from vexproof.static.codeindex import CodeIndex, Scope, Site
+from vexproof.static.django_files import FileRoute, file_save_routes
 from vexproof.static.django_requests import request_routes
 from vexproof.static.django_routes import (
     admin_login_routes,
@@ -181,12 +182,14 @@ def _i18n_off(index: CodeIndex) -> bool:
 def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, str]]]) -> None:
     """Routes Django takes on the project's behalf (`django_routes`) and translation calls."""
     added: set[tuple[str, int, str]] = set()
+    entries, steps = file_save_routes(index)
     routes = [
         *admin_upload_routes(index),
         *admin_login_routes(index),
         *view_routes(index),
         *server_entry_routes(index),
         *request_routes(index),
+        *entries,
     ]
     for route in routes:
         caller, callee = index.scope(route.caller), index.scope(route.callee)
@@ -207,10 +210,33 @@ def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, 
         index.rule_edges[key] = (VALIDATOR_RULE, found.note)
         index.rule_caller_self[key] = found.fields
         edges.setdefault(callee.qualname, []).append((caller, found.line, VALIDATOR_RULE))
+    _register_file_steps(index, steps, edges)
     for caller, line, callee in _translation_delegation(index):
         note = f"django.utils.translation hands {callee.name}() to trans_real (USE_I18N)"
         index.rule_edges[(caller.qualname, line, callee.qualname)] = (TRANS_RULE, note)
         edges.setdefault(callee.qualname, []).append((caller, line, TRANS_RULE))
+
+
+def _register_file_steps(
+    index: CodeIndex, steps: list[FileRoute], edges: dict[str, list[tuple[Scope, int, str]]]
+) -> None:
+    """Django's own steps from a saved model to its storage (`django_files`)."""
+    for step in steps:
+        caller, callee = index.scope(step.caller), index.scope(step.callee)
+        if caller is None or callee is None:
+            continue
+        key = (caller.qualname, step.line, callee.qualname)
+        if key not in index.rule_edges:
+            edges.setdefault(callee.qualname, []).append((caller, step.line, FILE_RULE))
+        index.rule_edges[key] = (FILE_RULE, step.note)
+        if step.caller_self is not None:
+            index.rule_caller_self[key] = (
+                index.rule_caller_self.get(key, frozenset()) | step.caller_self
+            )
+        if step.callee_self is not None:
+            index.rule_self[key] = index.rule_self.get(key, frozenset()) | step.callee_self
+        if step.receiver:
+            index.rule_receivers[(caller.qualname, step.line)] = step.receiver
 
 
 def registry_edges(index: CodeIndex) -> dict[str, list[tuple[Scope, int, str]]]:
@@ -257,13 +283,14 @@ def _edge(
     routed = _route_hop((caller.qualname, line, callee.qualname), callee, index, self_type)
     if routed is not None:
         return routed
+    receiver = index.rule_receivers.get((caller.qualname, line))
     best: _Hop | None = None
     for site in caller.sites:
         if site.line != line:
             continue
         how = index.edge(callee, site, caller)
-        if how is None:
-            continue
+        if how is None or (how == "possible" and receiver):
+            continue  # a rule says what the receiver is: a name-only match does not count
         if (
             site.recv == "self"
             and self_type
@@ -279,16 +306,26 @@ def _edge(
     ruled = _rule_hop(caller, callee, index, self_type)
     if ruled is not None:
         return ruled
+    return _no_edge(caller, line, callee, self_type, receiver)
+
+
+def _no_edge(
+    caller: Scope, line: int, callee: Scope, self_type: str | None, receiver: str | None
+) -> str:
+    where = f"line {line} of {caller.qualname}"
+    if receiver:
+        return f"at {where} the receiver is {receiver}, which does not reach {callee.qualname}"
     if self_type:
         return (
-            f"line {line} of {caller.qualname} does not reach {callee.qualname} when self is "
+            f"{where} does not reach {callee.qualname} when self is "
             f"a {self_type.replace(_SEP, ' or ')}"
         )
-    return f"line {line} of {caller.qualname} does not call or refer to {callee.qualname}"
+    return f"{where} does not call or refer to {callee.qualname}"
 
 
 _SEP = "|"  # self_type may name several classes: `self` is exactly one of them
 VALIDATOR_RULE = "django_field_validators"
+FILE_RULE = "django_file_save"
 
 
 def _route_hop(
@@ -299,18 +336,19 @@ def _route_hop(
     if route is None:
         return None
     needs = index.rule_caller_self.get(key)
-    if needs is not None:
-        return _caller_self_hop(route[0], needs, callee, index, self_type)
     views = index.rule_self.get(key)
+    if needs is not None:
+        inside = _SEP.join(sorted(views)) if views else callee.cls
+        return _caller_self_hop(route[0], needs, inside, index, self_type)
     return _Hop(route[0], True, _SEP.join(sorted(views)) if views else None)
 
 
 def _caller_self_hop(
-    rule: str, needs: frozenset[str], callee: Scope, index: CodeIndex, self_type: str | None
+    rule: str, needs: frozenset[str], inside: str | None, index: CodeIndex, self_type: str | None
 ) -> _Hop | str:
     """A rule edge that holds only when `self` in the caller is one of `needs` (or a subclass):
-    certain when the path shows that, possible when the class of `self` is unknown."""
-    inside = callee.cls  # the validator object: `self` in its __call__
+    certain when the path shows that, possible when the class of `self` is unknown. `inside` is
+    what `self` is in the callee."""
     if not self_type:
         return _Hop(rule, False, inside)
     fits = [any(t == n or t in index.subclasses(n) for n in needs) for t in self_type.split(_SEP)]
