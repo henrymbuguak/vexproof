@@ -63,8 +63,8 @@ reachable without that step.
 ## Acceptance
 
 The picked misses fell from 39 to 36. The target is half of the 56 picked misses of 18 December
-(28 or fewer), so 8 more need to move. `phase2-request-validator-rules.md` said "half of 48", corrected
-is corrected here. The largest remaining group is the Pillow plugins (13).
+(28 or fewer), so 8 more need to move. `phase2-request-validator-rules.md` said "half of 48";
+this change corrects it. The largest remaining group is the Pillow plugins (13).
 
 ## Cost
 
