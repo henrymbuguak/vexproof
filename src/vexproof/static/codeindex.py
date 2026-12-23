@@ -36,11 +36,12 @@ import threading
 import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, get_args
 
 from vexproof.static.modules import ModuleReach
 
 SiteKind = Literal["call", "attr", "name", "string", "store"]  # store: `x.attr = ...`
+SITE_KINDS: frozenset[str] = frozenset(get_args(SiteKind))
 Certainty = Literal["certain", "possible"]
 BARE = "-"
 LITERAL = "#literal"
@@ -595,6 +596,8 @@ class CodeIndex:
         # for a rule edge that holds only for some classes of `self` in the caller (a field's
         # validators): those classes; the hop is certain only when the path shows one of them
         self.rule_caller_self: dict[tuple[str, int, str], frozenset[str]] = {}
+        # rule edges the path search weighs as possible (`LibraryStep.search_certain`)
+        self.rule_unsure: set[tuple[str, int, str]] = set()
 
     # -- lookups ------------------------------------------------------------------------------
 
@@ -1047,7 +1050,10 @@ class CodeIndex:
             edges: list[tuple[Scope, int, str, bool]] = [
                 (s, site.line, site.kind, how == "certain") for s, site, how in self.callers(callee)
             ]
-            edges += [(s, ln, how, True) for s, ln, how in (extra_callers or {}).get(qualname, [])]
+            edges += [
+                (s, ln, how, (s.qualname, ln, qualname) not in self.rule_unsure)
+                for s, ln, how in (extra_callers or {}).get(qualname, [])
+            ]
             for caller, line, how, sure in edges:
                 if not self.reach.is_reached(caller.module) or caller.qualname in (avoid or set()):
                     continue
@@ -1055,7 +1061,8 @@ class CodeIndex:
                 if certain_only and not certain:
                     continue
                 # reading an attribute (rather than calling it) is weaker evidence than a call
-                if not certain and callee.name in BUILTIN_METHODS:
+                ruled = how not in SITE_KINDS  # a dispatch rule's edge, not a name match
+                if not certain and not ruled and callee.name in BUILTIN_METHODS:
                     continue  # x.decode(), x.seek() on an unknown x: almost always the builtin
                 total = cost + (1.0 if certain else 2.0 + step) + (2.0 if how == "attr" else 0.0)
                 if total < best.get(caller.qualname, math.inf):
