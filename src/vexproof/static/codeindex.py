@@ -598,6 +598,8 @@ class CodeIndex:
         self.rule_caller_self: dict[tuple[str, int, str], frozenset[str]] = {}
         # rule edges the path search weighs as possible (`LibraryStep.search_certain`)
         self.rule_unsure: set[tuple[str, int, str]] = set()
+        # calls that run only on a condition the path does not show (`static.guards`): note
+        self.guards: dict[tuple[str, int, str], str] = {}
 
     # -- lookups ------------------------------------------------------------------------------
 
@@ -1048,7 +1050,13 @@ class CodeIndex:
             expanded += 1
             step = 1.0 + math.log(self.ambiguity(callee))
             edges: list[tuple[Scope, int, str, bool]] = [
-                (s, site.line, site.kind, how == "certain") for s, site, how in self.callers(callee)
+                (
+                    s,
+                    site.line,
+                    site.kind,
+                    how == "certain" and (s.qualname, site.line, qualname) not in self.guards,
+                )
+                for s, site, how in self.callers(callee)
             ]
             edges += [
                 (s, ln, how, (s.qualname, ln, qualname) not in self.rule_unsure)
