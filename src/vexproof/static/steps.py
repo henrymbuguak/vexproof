@@ -20,3 +20,6 @@ class LibraryStep:
     # the path search takes the step as certain; False when it usually depends on `self`, so
     # the search prefers other routes and never builds a "certain only" path through it
     search_certain: bool = True
+    # `self` in the callee is one of callee_self, and the input picks which: Image.open builds
+    # whichever registered plugin class matches the upload, so a step that needs one is certain
+    self_picked: bool = False

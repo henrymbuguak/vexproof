@@ -234,6 +234,8 @@ def _register_steps(
         index.rule_edges[key] = (step.rule, step.note)
         if not step.search_certain:
             index.rule_unsure.add(key)
+        if step.self_picked:
+            index.rule_self_picked.add(key)
         if step.caller_self is not None:
             index.rule_caller_self[key] = (
                 index.rule_caller_self.get(key, frozenset()) | step.caller_self
@@ -309,8 +311,7 @@ def _edge(
             and site.recv == "self"
             and self_type
             and not any(
-                index.property_setter(t, site.name) == callee.qualname
-                for t in self_type.split(_SEP)
+                index.property_setter(t, site.name) == callee.qualname for t in _classes(self_type)
             )
         ):
             continue  # `self.x = ...` runs the setter only if the class of self has that property
@@ -336,12 +337,19 @@ def _no_edge(
     if self_type:
         return (
             f"{where} does not reach {callee.qualname} when self is "
-            f"a {self_type.replace(_SEP, ' or ')}"
+            f"a {' or '.join(_classes(self_type))}"
         )
     return f"{where} does not call or refer to {callee.qualname}"
 
 
 _SEP = "|"  # self_type may name several classes: `self` is exactly one of them
+_PICK = "^"  # ... and with this separator, the input picks which one (any can be made to occur)
+
+
+def _classes(self_type: str) -> list[str]:
+    return self_type.replace(_PICK, _SEP).split(_SEP)
+
+
 VALIDATOR_RULE = "django_field_validators"
 
 
@@ -354,10 +362,11 @@ def _route_hop(
         return None
     needs = index.rule_caller_self.get(key)
     views = index.rule_self.get(key)
+    sep = _PICK if key in index.rule_self_picked else _SEP
     if needs is not None:
-        inside = _SEP.join(sorted(views)) if views else callee.cls
+        inside = sep.join(sorted(views)) if views else callee.cls
         return _caller_self_hop(route[0], needs, inside, index, self_type)
-    return _Hop(route[0], True, _SEP.join(sorted(views)) if views else None)
+    return _Hop(route[0], True, sep.join(sorted(views)) if views else None)
 
 
 def _caller_self_hop(
@@ -368,18 +377,18 @@ def _caller_self_hop(
     what `self` is in the callee."""
     if not self_type:
         return _Hop(rule, False, inside)
-    fits = [any(t == n or t in index.subclasses(n) for n in needs) for t in self_type.split(_SEP)]
-    if all(fits):
-        return _Hop(rule, True, inside)
+    fits = [any(t == n or t in index.subclasses(n) for n in needs) for t in _classes(self_type)]
+    if all(fits) or (_PICK in self_type and any(fits)):
+        return _Hop(rule, True, inside)  # the input can make `self` one of those that fit
     if any(fits):
         return _Hop(rule, False, inside)
     names = ", ".join(sorted(n.rsplit(".", 1)[-1] for n in needs))
-    return f"{rule} holds only when self is a {names}, not a {self_type.replace(_SEP, ' or ')}"
+    return f"{rule} holds only when self is a {names}, not a {' or '.join(_classes(self_type))}"
 
 
 def _dispatches(index: CodeIndex, self_type: str, callee: Scope) -> bool:
     """Does `self.<name>()` reach `callee` when `self` is exactly one of `self_type`'s classes?"""
-    return any(index.dispatches_to(t, callee, exact=True) for t in self_type.split(_SEP))
+    return any(index.dispatches_to(t, callee, exact=True) for t in _classes(self_type))
 
 
 def _rule_hop(caller: Scope, callee: Scope, index: CodeIndex, self_type: str | None) -> _Hop | None:
@@ -568,6 +577,10 @@ def find_path(
             [Step(s.qualname, line) for s, line, _ in found], target.qualname, index
         )
         if isinstance(result, VerifiedPath):
+            if not waypoints and result.possible_hops:
+                result = _settle_self(
+                    result, target, index=index, extra=extra, avoid=avoided, trusted=trusted
+                )
             return SearchResult(result, tuple(rejected))
         rejected.append("; ".join(result.reasons))
         blame = result.blame or found[0][0].qualname
@@ -575,6 +588,47 @@ def find_path(
             break
         avoided.add(blame)
     return SearchResult(None, tuple(rejected))
+
+
+def _settle_self(
+    path: VerifiedPath,
+    target: Scope,
+    *,
+    index: CodeIndex,
+    extra: dict[str, list[tuple[Scope, int, str]]],
+    avoid: set[str],
+    trusted: set[tuple[str, int, str]] | None,
+) -> VerifiedPath:
+    """A rule step that holds only for some classes of `self` is possible on a route that does
+    not show `self`. Try the routes through a rule step that sets `self` to one of those classes
+    (e.g. a generator that loads any registered image, for a decoder only some images use), and
+    keep the one with the fewest possible hops."""
+    best = path
+    hops = path.hops
+    for i in range(1, len(hops)):
+        needs = index.rule_caller_self.get((hops[i - 1].symbol, hops[i - 1].line, hops[i].symbol))
+        if hops[i].certain or not needs:
+            continue
+        into = hops[i - 1].symbol
+        for setter, line, _ in extra.get(into, []):
+            if not index.rule_self.get((setter.qualname, line, into), frozenset()) & needs:
+                continue
+            found = _search(
+                target,
+                [setter],
+                index=index,
+                extra=extra,
+                avoid=avoid,
+                certain_only=False,
+                trusted=trusted,
+            )
+            if found is None:
+                continue
+            steps = [Step(s.qualname, ln) for s, ln, _ in found]
+            result = verify_path(steps, target.qualname, index)
+            if isinstance(result, VerifiedPath) and result.possible_hops < best.possible_hops:
+                best = result
+    return best
 
 
 def _search(

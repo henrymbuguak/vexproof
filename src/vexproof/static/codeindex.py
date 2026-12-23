@@ -598,6 +598,8 @@ class CodeIndex:
         self.rule_caller_self: dict[tuple[str, int, str], frozenset[str]] = {}
         # rule edges the path search weighs as possible (`LibraryStep.search_certain`)
         self.rule_unsure: set[tuple[str, int, str]] = set()
+        # rule edges whose callee_self is picked by the input (`LibraryStep.self_picked`)
+        self.rule_self_picked: set[tuple[str, int, str]] = set()
         # calls that run only on a condition the path does not show (`static.guards`): note
         self.guards: dict[tuple[str, int, str], str] = {}
 

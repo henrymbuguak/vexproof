@@ -162,6 +162,7 @@ def _load_routes(index: CodeIndex, generators: list[str]) -> list[LibraryStep]:
                     "Image.open returns an instance of the registered plugin class that matches "
                     "the source",
                     callee_self=frozenset(classes),
+                    self_picked=True,
                 )
                 for owner, classes in sorted(owners.items())
             ]
