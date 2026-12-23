@@ -45,7 +45,7 @@ from vexproof.evidence.paths import (
 from vexproof.llm.budget import TargetBudget
 from vexproof.llm.structured import StructuredCaller
 from vexproof.llm.types import BudgetExceededError, Message, ModelError, ModelResponse, ToolSpec
-from vexproof.prompts import load_prompt
+from vexproof.prompts import FRAMEWORKS, compose_prompt
 from vexproof.static.codeindex import CodeIndex, Scope
 
 PROMPT_VERSION = "trace_path.v6"  # v5 (typed edges, ADR 0016) plus targets with no candidate
@@ -247,6 +247,8 @@ class Tracer:
         self._approved: dict[tuple[str, int, str], str] = {}
         self._locks: dict[str, threading.Lock] = {}
         self._guard = threading.Lock()
+        used = [f for f in FRAMEWORKS if any(m.split(".")[0] == f for m in index.reach.reached)]
+        self.prompt_version, self._system = compose_prompt(PROMPT_VERSION, used)
 
     def trace(self, qualname: str) -> TraceOutcome:
         with self._guard:
@@ -323,13 +325,13 @@ class Tracer:
     def _run(self, caller: StructuredCaller, target: Scope, review: _Review) -> TraceOutcome:
         """Tool calls in one conversation that only grows, so every turn after the first reads
         the earlier ones from the prompt cache (Claude; other transports emulate the tools)."""
-        system = load_prompt(PROMPT_VERSION)
+        system = self._system
         messages = [Message("user", self._render(target, review.current))]
         record = review.record
         while (cap := record.over(self._budget)) is None:
             reply = caller.converse(
                 purpose=PURPOSE,
-                prompt_version=PROMPT_VERSION,
+                prompt_version=self.prompt_version,
                 system=system,
                 messages=messages,
                 tools=TOOLS,

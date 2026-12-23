@@ -138,7 +138,9 @@ def test_model_accepts_after_looking(loose_index: CodeIndex, tmp_path: Path) -> 
     assert outcome.reviewed
     assert outcome.note == "process receives IcoFile objects"
     first, last = live.requests[0], live.requests[-1]
-    assert (first.purpose, first.prompt_version) == ("trace_path", PROMPT_VERSION)
+    # the fixture project uses no framework with notes, so its prompt has none
+    assert (first.purpose, first.prompt_version) == ("trace_path", f"{PROMPT_VERSION}+none")
+    assert "Useful facts: Django" not in first.system
     assert "POSSIBLE shop.views.process" not in _said(first)  # the start is marked "start"
     assert "POSSIBLE PIL.IcoPlugin.IcoFile.frame" in _said(first)
     assert "certain  PIL.IcoPlugin.IcoFile.getimage line 12" in _said(last)  # callers listing
@@ -311,7 +313,7 @@ def test_tool_review_is_one_growing_conversation(loose_index: CodeIndex, tmp_pat
     assert outcome.note == "process receives IcoFile objects"
     assert len(live.requests) == 3
     first = live.requests[0]
-    assert first.prompt_version == PROMPT_VERSION
+    assert first.prompt_version == f"{PROMPT_VERSION}+none"
     assert [t.name for t in first.tools] == [
         "accept", "search", "callers", "source", "propose_edge", "give_up"
     ]  # fmt: skip
