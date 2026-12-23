@@ -24,13 +24,16 @@ def relevant_modules(finding: Finding) -> set[str] | None:
     """The modules whose loading decides this alert, or None if it cannot be decided here.
 
     Every module the fix changes, whatever the model picked: a pick never narrows the set.
+    A function mapped across version drift (`Candidate.mapped_from`) plays no part: the set
+    and the decision are what they would be without it.
     """
     evidence = finding.evidence
     if evidence is None or evidence.level not in {Level.L1_SYMBOL, Level.L2_MODULE}:
         return None
-    if evidence.symbol_model and not evidence.vulnerable_symbols:
+    named = [c for c in evidence.candidates if not c.mapped_from]
+    if named and evidence.symbol_model and not evidence.vulnerable_symbols:
         return None  # the model looked and found no matching changed function: blocks the clear
-    return {c.module for c in evidence.candidates} | set(evidence.changed_modules)
+    return {c.module for c in named} | set(evidence.changed_modules)
 
 
 def clear_by_module(finding: Finding, reach: ModuleReach) -> Finding:

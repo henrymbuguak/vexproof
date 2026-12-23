@@ -48,9 +48,10 @@ def render_user(finding: Finding) -> str:
         "<candidates>",
     ]
     for candidate in candidates:
+        mapped = f' mapped_from="{candidate.mapped_from}"' if candidate.mapped_from else ""
         parts += [
             f'<candidate name="{candidate.qualname}" file="{candidate.file}" '
-            f'changed_lines="{candidate.changed_lines}">',
+            f'changed_lines="{candidate.changed_lines}"{mapped}>',
             _neutralise(candidate.diff or "(diff unavailable)"),
             "</candidate>",
         ]

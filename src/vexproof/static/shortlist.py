@@ -22,6 +22,7 @@ from unidiff.patch import PatchSet
 from vexproof.domain import Advisory, Candidate, FixCommit, Level
 from vexproof.sources.git import CommitDiff, FixUnavailableError
 from vexproof.sources.tree import SourceTree
+from vexproof.static.drift import map_function
 from vexproof.static.functions import FunctionSpan, enclosing, function_spans
 
 MAX_COMMITS = 6
@@ -62,6 +63,9 @@ class _Acc:
     native_any: set[str] = field(default_factory=set)  # compiled sources, from every commit
     unmapped: bool = False
     notes: list[str] = field(default_factory=list)
+    # version drift: installed qualname -> (pre-fix qualname, changed lines, commit, hunks)
+    drift: dict[str, tuple[str, int, set[str], list[str]]] = field(default_factory=dict)
+    drift_files: dict[str, str] = field(default_factory=dict)
 
 
 def _is_test_module(module: str, rel: str) -> bool:
@@ -163,7 +167,9 @@ def _apply_commit(diff: CommitDiff, tree: SourceTree, fetcher: FixSource, acc: _
         pre_fix = fetcher.read(diff.commit, diff.parent, old_path)
         spans = function_spans(pre_fix) if pre_fix else []
         installed_text = tree.source(module) or ""
-        installed = {s.qualname for s in function_spans(installed_text)}
+        installed_spans = function_spans(installed_text)
+        installed = {s.qualname for s in installed_spans}
+        drifted: dict[str, str | None] = {}
         for line, indent, hunk in _touched(patched):
             span: FunctionSpan | None = enclosing(spans, line, indent)
             if span is None:
@@ -171,6 +177,12 @@ def _apply_commit(diff: CommitDiff, tree: SourceTree, fetcher: FixSource, acc: _
             qualname = f"{module}.{span.qualname}"
             if span.qualname not in installed:
                 acc.absent_functions.add(qualname)
+                if span.qualname not in drifted and pre_fix:
+                    match = map_function(span, pre_fix, spans, installed_text, installed_spans)
+                    drifted[span.qualname] = match.target
+                    acc.notes.append(match.note(module))
+                if target := drifted.get(span.qualname):
+                    _add_drift(acc, f"{module}.{target}", qualname, rel=rel, sha=sha, hunk=hunk)
                 continue
             acc.lines[qualname] = acc.lines.get(qualname, 0) + 1
             acc.commits.setdefault(qualname, set()).add(sha)
@@ -180,6 +192,15 @@ def _apply_commit(diff: CommitDiff, tree: SourceTree, fetcher: FixSource, acc: _
             hunks = acc.hunks.setdefault(qualname, [])
             if first == sha and hunk not in hunks:
                 hunks.append(hunk)
+
+
+def _add_drift(acc: _Acc, target: str, source: str, *, rel: str, sha: str, hunk: str) -> None:
+    _, lines, commits, hunks = acc.drift.setdefault(target, (source, 0, set(), []))
+    commits.add(sha)
+    if hunk not in hunks:
+        hunks.append(hunk)
+    acc.drift[target] = (source, lines + 1, commits, hunks)
+    acc.drift_files[target] = rel
 
 
 def build_shortlist(advisory: Advisory, tree: SourceTree, fetcher: FixSource) -> Shortlist:
@@ -206,6 +227,18 @@ def build_shortlist(advisory: Advisory, tree: SourceTree, fetcher: FixSource) ->
             diff=_snippet(acc.hunks.get(q, [])),
         )
         for q in sorted(acc.lines, key=lambda q: (-acc.lines[q], q))
+    ) + tuple(
+        Candidate(
+            qualname=q,
+            module=tree.python_files()[acc.drift_files[q]],
+            file=acc.drift_files[q],
+            changed_lines=lines,
+            commits=tuple(sorted(commits)),
+            diff=_snippet(hunks),
+            mapped_from=source,
+        )
+        for q, (source, lines, commits, hunks) in sorted(acc.drift.items())
+        if q not in acc.lines  # the installed function is changed by name already
     )
     notes = list(acc.notes)
     if not used:
