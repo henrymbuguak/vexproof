@@ -33,6 +33,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from vexproof.domain import Hop
 from vexproof.evidence.edges import KINDS, EdgeProposal, TypedEdge, check_edge
 from vexproof.evidence.paths import (
     Step,
@@ -503,7 +504,21 @@ class Tracer:
                 mark = "reviewed"
             code = self._index.line(self._index.module_of(hop.symbol) or "", hop.line)
             lines.append(f"{i:>2} {mark:8} {hop.symbol}  [{hop.file}:{hop.line}]  {code[:100]}")
+            if mark == "POSSIBLE":
+                lines += self._guard_lines(path.hops[i - 1], hop)
         return [*lines, "</code>"]
+
+    def _guard_lines(self, before: Hop, hop: Hop) -> list[str]:
+        """A guarded hop's condition, shown on the hop itself: the row above shows the next call's
+        code, which reviewers took for the uncertain one."""
+        note = self._index.guards.get((before.symbol, before.line, hop.symbol))
+        if note is None:
+            return []
+        call = self._index.line(self._index.module_of(before.symbol) or "", before.line)
+        return [
+            f"   ^ the uncertain call is line {before.line} of {before.symbol}: {call[:100]}",
+            f"     it runs only on a condition: {note}",
+        ]
 
 
 _PER_PACKAGE = 12  # modules named per top-level package; the rest are counted
