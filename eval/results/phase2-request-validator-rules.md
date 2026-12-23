@@ -56,7 +56,7 @@ now have every hop certain, where before they had hops the model reviewed.
 
 ## Acceptance
 
-The picked misses fell from 48 to 39. The acceptance target, half of 48 (28 or fewer), is not met.
+The picked misses fell from 48 to 39. The acceptance target, half of the 56 picked misses of 18 December (28 or fewer), is not met.
 What remains among the 39, from the analysis of the 48:
 
 - Pillow plugins: 13;
