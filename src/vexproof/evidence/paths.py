@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 from vexproof.domain import Hop
 from vexproof.static.codeindex import CodeIndex, Scope, Site
-from vexproof.static.django_files import FileRoute, file_save_routes
+from vexproof.static.django_files import file_save_routes
 from vexproof.static.django_requests import request_routes
 from vexproof.static.django_routes import (
     admin_login_routes,
@@ -35,6 +35,8 @@ from vexproof.static.django_routes import (
     view_routes,
 )
 from vexproof.static.django_validators import validator_routes
+from vexproof.static.pillow_decoders import decoder_steps
+from vexproof.static.steps import LibraryStep
 
 MAX_HOPS = 30
 MAX_SEARCHES = 6
@@ -210,25 +212,27 @@ def _framework_routes(index: CodeIndex, edges: dict[str, list[tuple[Scope, int, 
         index.rule_edges[key] = (VALIDATOR_RULE, found.note)
         index.rule_caller_self[key] = found.fields
         edges.setdefault(callee.qualname, []).append((caller, found.line, VALIDATOR_RULE))
-    _register_file_steps(index, steps, edges)
+    _register_steps(index, [*steps, *decoder_steps(index)], edges)
     for caller, line, callee in _translation_delegation(index):
         note = f"django.utils.translation hands {callee.name}() to trans_real (USE_I18N)"
         index.rule_edges[(caller.qualname, line, callee.qualname)] = (TRANS_RULE, note)
         edges.setdefault(callee.qualname, []).append((caller, line, TRANS_RULE))
 
 
-def _register_file_steps(
-    index: CodeIndex, steps: list[FileRoute], edges: dict[str, list[tuple[Scope, int, str]]]
+def _register_steps(
+    index: CodeIndex, steps: list[LibraryStep], edges: dict[str, list[tuple[Scope, int, str]]]
 ) -> None:
-    """Django's own steps from a saved model to its storage (`django_files`)."""
+    """Steps a library takes on its own (`static.steps`), as rule edges."""
     for step in steps:
         caller, callee = index.scope(step.caller), index.scope(step.callee)
         if caller is None or callee is None:
             continue
         key = (caller.qualname, step.line, callee.qualname)
         if key not in index.rule_edges:
-            edges.setdefault(callee.qualname, []).append((caller, step.line, FILE_RULE))
-        index.rule_edges[key] = (FILE_RULE, step.note)
+            edges.setdefault(callee.qualname, []).append((caller, step.line, step.rule))
+        index.rule_edges[key] = (step.rule, step.note)
+        if not step.search_certain:
+            index.rule_unsure.add(key)
         if step.caller_self is not None:
             index.rule_caller_self[key] = (
                 index.rule_caller_self.get(key, frozenset()) | step.caller_self
@@ -336,7 +340,6 @@ def _no_edge(
 
 _SEP = "|"  # self_type may name several classes: `self` is exactly one of them
 VALIDATOR_RULE = "django_field_validators"
-FILE_RULE = "django_file_save"
 
 
 def _route_hop(

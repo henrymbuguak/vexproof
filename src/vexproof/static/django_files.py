@@ -20,7 +20,6 @@ and storage steps hold for any file field.
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
 
 from vexproof.static.codeindex import CodeIndex
 from vexproof.static.django_requests import _functions
@@ -34,22 +33,12 @@ from vexproof.static.django_routes import (
     _registrations,
     _tree,
 )
+from vexproof.static.steps import LibraryStep
 
 RULE = "django_file_save"
 _MODEL = "django.db.models.base.Model"
 _MODEL_FORM = "django.forms.models.BaseModelForm"
 _STORAGE_SAVE = "django.core.files.storage.Storage.save"
-
-
-@dataclass(frozen=True)
-class FileRoute:
-    caller: str  # a library function
-    line: int
-    callee: str
-    note: str
-    caller_self: frozenset[str] | None = None  # the edge holds only when `self` is one of these
-    callee_self: frozenset[str] | None = None  # what `self` is in the callee
-    receiver: str = ""  # when the rule knows the call's receiver: what it is
 
 
 def _call_line(index: CodeIndex, qualname: str, name: str, on: str) -> int | None:
@@ -113,7 +102,7 @@ def _model_forms(index: CodeIndex, models: set[str]) -> dict[str, str]:
     return found
 
 
-def _form_routes(index: CodeIndex, models: set[str]) -> list[FileRoute]:
+def _form_routes(index: CodeIndex, models: set[str]) -> list[LibraryStep]:
     caller = f"{_MODEL_FORM}.save"
     line = _call_line(index, caller, "save", "self.instance")
     if line is None:
@@ -123,10 +112,11 @@ def _form_routes(index: CodeIndex, models: set[str]) -> list[FileRoute]:
         if save := _save_of(index, model):
             by_save.setdefault(save, {})[form] = model
     return [
-        FileRoute(
+        LibraryStep(
             caller,
             line,
             save,
+            RULE,
             f"{', '.join(sorted(forms))} save their {', '.join(sorted(set(forms.values())))} "
             f"with self.instance.save()",
             frozenset(forms),
@@ -136,17 +126,18 @@ def _form_routes(index: CodeIndex, models: set[str]) -> list[FileRoute]:
     ]
 
 
-def _internal_routes(index: CodeIndex, models: set[str]) -> list[FileRoute]:
-    routes: list[FileRoute] = []
+def _internal_routes(index: CodeIndex, models: set[str]) -> list[LibraryStep]:
+    routes: list[LibraryStep] = []
     table = f"{_MODEL}._save_table"
     if (line := _call_line(index, table, "pre_save", "f")) is not None:
         for field in sorted(MODEL_FILE_FIELDS):
             if owner := index.mro_owner(field, "pre_save"):
                 routes.append(
-                    FileRoute(
+                    LibraryStep(
                         table,
                         line,
                         f"{owner}.pre_save",
+                        RULE,
                         f"_save_table calls pre_save on every field; {field} is one of them "
                         "on a model with a file field",
                         caller_self=frozenset(models),
@@ -160,10 +151,11 @@ def _internal_routes(index: CodeIndex, models: set[str]) -> list[FileRoute]:
         line = _call_line(index, f"{owner}.pre_save", "save", "file") if owner else None
         if owner and held and save and line is not None:
             routes.append(
-                FileRoute(
+                LibraryStep(
                     f"{owner}.pre_save",
                     line,
                     f"{save}.save",
+                    RULE,
                     f"the file of a {field} is its attr_class, {held}",
                     callee_self=frozenset({held}),
                     receiver="the field's file (its attr_class)",
@@ -173,10 +165,11 @@ def _internal_routes(index: CodeIndex, models: set[str]) -> list[FileRoute]:
     line = _call_line(index, f"{saver}.save", "save", "self.storage") if saver else None
     if line is not None and index.scope(_STORAGE_SAVE) is not None:
         routes.append(
-            FileRoute(
+            LibraryStep(
                 f"{saver}.save",
                 line,
                 _STORAGE_SAVE,
+                RULE,
                 "a file field's storage is a Storage (default_storage unless the field names one)",
                 receiver="the field's storage",
             )
@@ -184,7 +177,7 @@ def _internal_routes(index: CodeIndex, models: set[str]) -> list[FileRoute]:
     return routes
 
 
-def file_save_routes(index: CodeIndex) -> tuple[list[Route], list[FileRoute]]:
+def file_save_routes(index: CodeIndex) -> tuple[list[Route], list[LibraryStep]]:
     """Project entries that save a model with a file field, and Django's steps to the storage."""
     models = set(_file_fields(index))
     if not models:
