@@ -3,6 +3,56 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
+## 0.3.0 - Phases 1 and 2: a benchmark, the installed set, and a review loop on native tools
+
+Phase 1 built the benchmark vexproof is now measured on (py-reachability-bench `v0.1.0`, six
+tuning projects with labels, a held-out split under ADR 0019). Phase 2 used it for every change.
+Claude Sonnet 5.5 reviews call paths; Claude Haiku 5.5 picks functions; Muse Spark still works
+through the same loop.
+
+### Changed
+
+- **The inventory is the installed set** (ADR 0024): requirements are resolved to what pip
+  would install on the commit's day, and complete lockfiles are read as they are, so unpinned
+  dependencies such as urllib3, certifi and idna are raised instead of never seen (#61 to #64).
+- **Path review runs on native tool calls** with an append-only conversation (ADR 0014):
+  `accept`, `search`, `callers`, `source`, `propose_edge` and `give_up`, per-target budgets of
+  turns, tokens and seconds, a cached shared prefix, and its own model and effort (ADR 0018,
+  first part); its first message names every project package. Repairs of free-form answers moved
+  into the Muse adapter (#65, #68, #72, #73, #76).
+- **Targets with no candidate path are investigated** within the same budgets (#70, #71).
+- **The Django notes moved out of the prompt** into `prompts/frameworks/django.md`, loaded only
+  for projects that use Django; a Django project's prompt is unchanged (#98).
+- Deploy commands are entry points (ADR 0023) (#43). Dependencies updated (#49, #59).
+
+### Added
+
+- **`vexproof bench`**, scoring scans against the dataset's labels and pinned OSV snapshot:
+  clears and groups contradicted, reachable verdicts, false alarms, open alerts and picked
+  misses (#42, #45, #46, #50, #53, #67, #75).
+- **Typed edges** for signals and registries, proposed in path review and checked one kind at a
+  time (ADR 0016) (#69).
+- **Wiring rules** the index follows on its own, each with tests: library views a project mounts,
+  translation calls, a class held in a class attribute, the WSGI application as the server's
+  entry, field validators, a view's request, model file saves through the storage, property
+  setters, Pillow's registered decoders, and easy-thumbnails' Pillow pipeline (#77, #86 to #88,
+  #90, #91, #93 to #95).
+- **Guarded library calls**: a call that runs only on a condition the path does not show is a
+  possible hop, and the reviewer sees the condition on that hop (#94, #96).
+- **Version-drift mapping** (`static/drift.py`): a function the fix changed but the installed
+  version lacks is mapped onto the installed function whose body is clearly the same, with no
+  model; a mapped function never decides a clear (ADR 0020) (#99).
+- ADR 0025 (proposed): the hand-written review loop stays the default; the Claude Agent SDK is
+  not adopted (#101).
+
+### Measured
+
+- Six tuning projects, live, against the labels (`eval/results/phase2-guards-frameworks-drift.md`):
+  35 clears in 23 groups, none contradicted; 138 reachable verdicts confirmed; 47 false alarms;
+  28 picked misses, half of the 56 of 18 December, which meets the Phase 2 target. Each change
+  was measured first by a free replay and then by a targeted live run of only the requests it
+  changed; the last four cost $0.74, $0.57, $0.60 and $0.29.
+
 ## 0.2.0 - Phase 0: Claude as a second model
 
 Claude is available beside Muse Spark, which stays the default. Every existing recording still
