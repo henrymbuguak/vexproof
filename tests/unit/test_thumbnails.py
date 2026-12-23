@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.codebase import LIBRARY, build
-from vexproof.evidence.paths import Step, VerifiedPath, registry_edges, verify_path
+from tests.unit.test_pillow_decoders import DECODERS
+from vexproof.evidence.paths import Step, VerifiedPath, find_path, registry_edges, verify_path
 from vexproof.static.codeindex import CodeIndex
 from vexproof.static.thumbnails import RULE, thumbnail_steps
 
@@ -131,3 +132,33 @@ def test_a_thumbnail_reaches_the_plugins_load_and_save_with_every_hop_certain(
 
 def test_no_steps_without_easy_thumbnails(tmp_path: Path) -> None:
     assert thumbnail_steps(build(tmp_path)[1]) == []
+
+
+def test_a_thumbnail_picks_the_image_class_so_its_decoder_step_is_certain(
+    tmp_path: Path,
+) -> None:
+    image_py = LIBRARY["PIL/Image.py"] + (
+        "\n\nDECODERS = {}\n\n\ndef register_decoder(name, decoder):\n"
+        "    DECODERS[name] = decoder\n\n\ndef _getdecoder(name):\n    return DECODERS[name]()\n"
+    )
+    msp = DECODERS["PIL/MspImagePlugin.py"] + 'Image.register_open("MSP", MspImageFile)\n'
+    library = {
+        **LIBRARY,
+        **DECODERS,
+        **THUMBNAILS,
+        "PIL/__init__.py": '_plugins = ["IcoPlugin", "MspImagePlugin"]\n',
+        "PIL/Image.py": image_py,
+        "PIL/MspImagePlugin.py": msp,
+    }
+    index = build(tmp_path, library=library, project=PROJECT)[1]
+    edges = registry_edges(index)
+    target = index.scope("PIL.MspImagePlugin.MspDecoder.decode")
+    assert target is not None
+    found = find_path(target, index, edges)
+    assert found.path is not None, found.rejected
+    assert [h.symbol for h in found.path.hops][-3:] == [
+        GENERATOR,
+        "PIL.ImageFile.ImageFile.load",
+        "PIL.MspImagePlugin.MspDecoder.decode",
+    ]
+    assert all(h.certain for h in found.path.hops)  # the upload can be an MSP image
