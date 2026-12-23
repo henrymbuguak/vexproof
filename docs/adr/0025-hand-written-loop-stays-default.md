@@ -1,6 +1,6 @@
 # ADR 0025: The hand-written review loop stays the default; the Claude Agent SDK is not adopted
 
-**Status:** proposed · **Date:** 2026-12-23 · Extends ADR 0013 and ADR 0014 · Answers the open
+**Status:** accepted (2026-12-24) · **Date:** 2026-12-23 · Extends ADR 0013 and ADR 0014 · Answers the open
 question in `docs/design.md` ("Hand-written loop or Agent SDK as the default, decided at the end
 of Phase 2?") · Evidence: `eval/results/phase2-*.md`
 

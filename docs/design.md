@@ -709,7 +709,7 @@ Acceptance: tagged release, public results page, and at least one upstream contr
 | Layer | Choice |
 | --- | --- |
 | Language and tooling | Python 3.12, uv, ruff, strict mypy, pytest |
-| Model access | Anthropic Python SDK; Claude Agent SDK evaluated in Phase 2 |
+| Model access | Anthropic Python SDK; Claude Agent SDK evaluated in Phase 2, not adopted (ADR 0025) |
 | Schemas | Pydantic v2 |
 | MCP | FastMCP, stdio transport |
 | Existing base | Syft, OSV, OpenVEX, FastAPI, Docker |
@@ -915,7 +915,7 @@ The largest risk is the benchmark, not the code: labelling is slow, and the held
 
 - [ ] Which Claude models are available on the account, and what are their current prices and cache rules?
 - [ ] Which effort level does each purpose need on each tier to pass check-model?
-- [ ] Hand-written loop or Agent SDK as the default, decided at the end of Phase 2?
+- [x] Hand-written loop or Agent SDK as the default, decided at the end of Phase 2? The hand-written loop (ADR 0025).
 - [ ] Which 10 projects? Criteria: active, real test suite, pinned vulnerable dependencies, permissive licence.
 - [ ] Which upstream database accepts function-level data for Python advisories, and in what format?
 - [ ] Does the install hook belong in this repo or in the governed dependency pipeline's repo?
