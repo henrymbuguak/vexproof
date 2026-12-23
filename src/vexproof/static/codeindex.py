@@ -541,6 +541,9 @@ class CodeIndex:
         # for a rule edge that enters a method of a known object (a routed view), the classes
         # `self` can be there: the path's later `self.` hops resolve on those classes only
         self.rule_self: dict[tuple[str, int, str], frozenset[str]] = {}
+        # (caller, line) where a rule knows what the call's receiver is: only the rule's own
+        # edges leave that line, never a name-only match (`file.save` in FileField.pre_save)
+        self.rule_receivers: dict[tuple[str, int], str] = {}
         # for a rule edge that holds only for some classes of `self` in the caller (a field's
         # validators): those classes; the hop is certain only when the path shows one of them
         self.rule_caller_self: dict[tuple[str, int, str], frozenset[str]] = {}
@@ -858,6 +861,8 @@ class CodeIndex:
                 if how is None:
                     continue
                 key = (qualname, site.line)
+                if how == "possible" and key in self.rule_receivers:
+                    continue  # the rule says what the receiver is
                 if key not in found or (how == "certain" and found[key][2] != "certain"):
                     found[key] = (scope, site, how)
         return sorted(found.values(), key=lambda item: (item[0].qualname, item[1].line))
