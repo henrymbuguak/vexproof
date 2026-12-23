@@ -542,7 +542,8 @@ src/vexproof/
                     pricing.py (new), tools.py (new: ToolSpec, ToolCall)
   evidence/         trace.py (loop on native tools), edges.py (new: typed edges),
                     paths.py, clear.py, apply.py
-  symbols/          select.py, verify.py, drift.py (new: version-drift mapping)
+  symbols/          select.py, verify.py
+  static/           shortlist.py, drift.py (new: version-drift mapping, run by the shortlist)
   sources/          git.py, fixfind.py (new: fix-commit discovery)
   prompts/          versioned prompt files, plus frameworks/ (django.md, flask.md, fastapi.md)
   mcp_server/       server.py, resources.py (new)

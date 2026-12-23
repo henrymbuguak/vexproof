@@ -129,6 +129,11 @@ class Candidate(Frozen):
     changed_lines: int = Field(ge=0, description="lines of this function the fix touched")
     commits: tuple[str, ...] = ()
     diff: str = Field(default="", description="the fix's change to this function (-U0 hunks)")
+    mapped_from: str = Field(
+        default="",
+        description="version drift: the pre-fix function, absent from the installed version, "
+        "whose code this installed function holds (static.drift); never decides a clear",
+    )
 
 
 class Evidence(Frozen):
