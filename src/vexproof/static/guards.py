@@ -20,8 +20,20 @@ GUARDED: tuple[tuple[str, str, str], ...] = (
     (
         "PIL.PdfParser.PdfParser.__init__",
         "read_pdf_info",
-        "PdfParser parses an existing PDF only when the file it is given already holds data: "
-        "saving a PDF passes the output file, empty unless the save appends (append=True)",
+        "`if buf: self.read_pdf_info()`: PdfParser parses an existing PDF only when the file "
+        "it is given already holds bytes. Pillow's PDF save gives it the output file, which "
+        "is empty unless the save appends to an existing PDF (append=True)",
+    ),
+)
+# (caller, callee, text on the calling line, note): a call made in one branch of the caller
+GUARDED_LINES: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "PIL.PdfImagePlugin._save",
+        "PIL.PdfParser.PdfParser.__init__",
+        'mode="r+b"',
+        "this is the `if is_appending:` branch: it runs only when the caller passes "
+        "append=True to Image.save; otherwise the parser is built over the empty output file "
+        '(mode="w+b") and parses nothing',
     ),
 )
 
@@ -44,4 +56,11 @@ def guarded_calls(index: CodeIndex) -> dict[tuple[str, int, str], str]:
                 and call.func.value.id == "self"
             ):
                 found[(caller, call.func.end_lineno or call.lineno, callee)] = note
+    for caller, callee, text, note in GUARDED_LINES:
+        scope = index.scope(caller)
+        if scope is None or index.scope(callee) is None:
+            continue
+        for number in range(scope.start, scope.end + 1):
+            if text in index.line(scope.module, number):
+                found[(caller, number, callee)] = note
     return found
