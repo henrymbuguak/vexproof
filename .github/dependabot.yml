@@ -1,9 +1,12 @@
 version: 2
+# Version updates wait until a release is two weeks old; security updates ignore the cooldown.
 updates:
   - package-ecosystem: uv
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
     open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 14 }
