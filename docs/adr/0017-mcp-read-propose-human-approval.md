@@ -32,6 +32,11 @@ Settled when Phase 3 started, before any of it was built:
   change to compiled code, so a record that shows either has no hash and cannot be approved.
 - **An approval carries over to later commits** of the same project while the hash matches. Every
   scan recomputes the clear, so a deciding module that starts loading removes it.
+- **A project is its GitHub repository**, whether scanned from the URL or a clone, plus the folder
+  inside it when only part is scanned. Any other project is identified by a digest of its folder's
+  path, so its approvals do not follow it when the folder moves (`ingest/project.py`).
+- **The terminal commands also refuse when `CLAUDECODE` or `CI` is set**, and untrusted text is
+  printed without control characters, so an advisory cannot redraw what the reviewer reads.
 - **A rejection is final for its draft**, and withdraws an approval. It is stored with its reason
   on the reviewer's machine and can be exported; it is not written into the benchmark, whose
   labels stay with the people who curate them.

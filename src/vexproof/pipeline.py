@@ -88,6 +88,7 @@ class ScanResult:
     closure: ModuleClosure | None = None
     inventory: Inventory | None = None
     traces: tuple[TraceRecord, ...] = ()  # every trace loop the scan ran, in order
+    project: str | None = None  # stable identity approvals belong to (ingest.project)
 
 
 @dataclass(frozen=True, slots=True)

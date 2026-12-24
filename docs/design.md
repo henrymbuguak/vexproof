@@ -357,8 +357,8 @@ An on-demand `investigate_alert` run reads the scan's approved hops but never ad
 
 **Human approval flow**
 
-1. `propose_vex` writes a draft with status `pending_review` and returns its ID.
-2. The reviewer opens the draft in the review UI (the existing FastAPI app) or runs `vexproof approve <id>` in an interactive terminal, where it shows the evidence and asks the reviewer to retype the alert ID; it refuses when no terminal is attached, which is the case for Claude Code's shell and for CI. That includes `! vexproof approve` typed into Claude Code, which also runs without a terminal, so a reviewer approves from a separate terminal or from the review UI.
+1. `propose_vex`, or `vexproof propose` on a findings file, writes a draft with status `pending_review` and returns its ID. The draft keeps the finding as it was proposed, so the reviewer sees the evidence the hash was taken from.
+2. The reviewer opens the draft in the review UI (the existing FastAPI app) or runs `vexproof approve <id>` in an interactive terminal, where it shows the evidence and asks the reviewer to retype the alert ID; it refuses when no terminal is attached, which is the case for Claude Code's shell and for CI, and whenever `CLAUDECODE` or `CI` is set. That includes `! vexproof approve` typed into Claude Code, which also runs without a terminal, so a reviewer approves from a separate terminal or from the review UI.
 3. Approval records the reviewer, time and evidence hash, then writes the OpenVEX document.
 4. Rejection records a reason and withdraws any approval. Rejections stay in the local store and can be exported; Curation decides whether one becomes a benchmark label.
 

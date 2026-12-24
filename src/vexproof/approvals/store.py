@@ -14,13 +14,14 @@ from __future__ import annotations
 import secrets
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
-from vexproof.approvals.facts import DecidingFacts
+from vexproof.approvals.facts import DecidingFacts, deciding_facts
+from vexproof.domain import Finding
 from vexproof.domain.models import Frozen
 from vexproof.errors import ApprovalError
 
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS drafts (
     alert_id TEXT NOT NULL,
     digest TEXT NOT NULL,
     facts TEXT NOT NULL,
+    finding TEXT NOT NULL,
     scan_commit TEXT,
     status TEXT NOT NULL,
     proposed_at TEXT NOT NULL,
@@ -62,6 +64,7 @@ class Draft(Frozen):
     alert_id: str
     digest: str
     facts: DecidingFacts
+    finding: Finding  # as proposed: the evidence the reviewer is shown
     scan_commit: str | None  # the commit scanned when it was proposed; not part of the approval
     status: Status
     proposed_at: datetime
@@ -96,19 +99,32 @@ class ApprovalStore:
             self._conn.close()
 
     def propose(
-        self, project: str, alert_id: str, facts: DecidingFacts, scan_commit: str | None = None
+        self,
+        project: str,
+        finding: Finding,
+        blockers: Sequence[str],
+        scan_commit: str | None = None,
     ) -> Draft:
-        """The live draft for these facts: the pending or approved one, or else a new one."""
+        """The live draft for this clear: the pending or approved one, or else a new one.
+
+        The facts come from the finding stored beside them, so what the reviewer is shown and
+        what the approval covers cannot differ.
+        """
+        facts = deciding_facts(finding, blockers)
+        if facts is None:
+            raise ApprovalError(f"{finding.id} is not a clear its scan supports")
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO drafts (id, project, alert_id, digest, facts, scan_commit, status, "
-                "proposed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                "INSERT INTO drafts (id, project, alert_id, digest, facts, finding, "
+                "scan_commit, status, proposed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT DO NOTHING",
                 (
                     secrets.token_hex(6),
                     project,
-                    alert_id,
+                    finding.id,
                     facts.digest,
                     facts.model_dump_json(),
+                    finding.model_dump_json(),
                     scan_commit,
                     Status.PENDING,
                     self._clock().isoformat(),
@@ -117,7 +133,7 @@ class ApprovalStore:
             row = self._conn.execute(
                 "SELECT * FROM drafts WHERE project = ? AND alert_id = ? AND digest = ? "
                 "AND status != ?",
-                (project, alert_id, facts.digest, Status.REJECTED),
+                (project, finding.id, facts.digest, Status.REJECTED),
             ).fetchone()
         return _draft(row)
 
@@ -158,15 +174,16 @@ class ApprovalStore:
             reason=reason.strip(),
         )
 
-    def is_approved(self, project: str, alert_id: str, facts: DecidingFacts | None) -> bool:
-        """Whether a person approved this alert's clear on exactly these facts."""
+    def is_approved(self, project: str, finding: Finding, blockers: Sequence[str]) -> bool:
+        """Whether a person approved this clear on exactly the facts that decide it now."""
+        facts = deciding_facts(finding, blockers)
         if facts is None:
             return False
         with self._lock:
             row = self._conn.execute(
                 "SELECT 1 FROM drafts WHERE project = ? AND alert_id = ? AND digest = ? "
                 "AND status = ?",
-                (project, alert_id, facts.digest, Status.APPROVED),
+                (project, finding.id, facts.digest, Status.APPROVED),
             ).fetchone()
         return row is not None
 
@@ -204,4 +221,5 @@ class ApprovalStore:
 def _draft(row: sqlite3.Row) -> Draft:
     values = dict(row)
     values["facts"] = DecidingFacts.model_validate_json(values["facts"])
+    values["finding"] = Finding.model_validate_json(values["finding"])
     return Draft.model_validate(values)
