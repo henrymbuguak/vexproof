@@ -7,6 +7,7 @@ import os
 import pty
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,63 @@ def test_propose_drafts_a_clear_once(state: Path) -> None:
 def test_propose_all_drafts_every_clear(state: Path) -> None:
     assert run("propose", str(DEMO), "--all").exit_code == 0
     assert len(drafts(state)) == 14
+
+
+def exported(tmp_path: Path, findings: Path = DEMO) -> dict[str, str]:
+    """Advisory -> OpenVEX status, from `vexproof report`."""
+    out = tmp_path / "vex.json"
+    result = run("report", str(findings), "--openvex", str(out))
+    assert result.exit_code == 0, result.output
+    statements = json.loads(out.read_text())["statements"]
+    return {s["vulnerability"]["name"]: s["status"] for s in statements}
+
+
+@pytest.mark.usefixtures("person")
+def test_only_an_approval_makes_a_clear_not_affected(state: Path, tmp_path: Path) -> None:
+    assert "not_affected" not in exported(tmp_path).values()
+    assert not state.exists()  # exporting creates no records
+    draft = propose(state)
+    assert "not_affected" not in exported(tmp_path).values()  # a draft is not an approval
+    run("approve", draft.id, answers=f"{ALERT}\nAda\n")
+    statuses = exported(tmp_path)
+    assert [a for a, s in statuses.items() if s == "not_affected"] == [ADVISORY]
+    run("reject", draft.id, answers="changed my mind\nAda\n")
+    assert "not_affected" not in exported(tmp_path).values()
+
+
+@pytest.mark.usefixtures("person")
+def test_an_approval_stops_counting_when_its_facts_change(state: Path, tmp_path: Path) -> None:
+    run("approve", propose(state).id, answers=f"{ALERT}\nAda\n")
+
+    def status(edit: Callable[[dict[str, Any]], object]) -> str:
+        document = json.loads(DEMO.read_text())
+        edit(document)
+        out = tmp_path / "edited.json"
+        out.write_text(json.dumps(document))
+        return exported(tmp_path, out)[ADVISORY]
+
+    def clear(document: dict[str, Any]) -> dict[str, Any]:
+        return next(f for f in document["findings"] if f["id"] == ALERT)
+
+    # a later commit, and reworded notes, are covered by the same approval
+    assert status(lambda d: d.update(commit="f" * 40)) == "not_affected"
+    assert status(lambda d: clear(d)["evidence"].update(notes=["reworded"])) == "not_affected"
+    # another module, a closure blocker, or another project are not
+    pending = "under_investigation"
+    assert status(lambda d: clear(d)["evidence"]["changed_modules"].append("django.x")) == pending
+    assert status(lambda d: d["closure"].update(blockers=["computed import"])) == pending
+    assert status(lambda d: d.update(source="https://github.com/acme/other")) == pending
+    assert status(lambda d: d.update(source=".")) == pending
+
+
+def test_unreadable_approvals_stop_the_export(state: Path, tmp_path: Path) -> None:
+    state.mkdir()
+    (state / "approvals.sqlite3").write_text("not a database, but long enough to be read as one")
+    out = tmp_path / "vex.json"
+    result = run("report", str(DEMO), "--openvex", str(out))
+    assert result.exit_code == 2
+    assert "cannot read approvals" in " ".join(result.output.split())
+    assert not out.exists()
 
 
 def test_propose_refuses_what_is_not_a_supported_clear(state: Path, tmp_path: Path) -> None:

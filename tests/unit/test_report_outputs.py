@@ -14,13 +14,17 @@ from vexproof.domain import Verdict
 from vexproof.report.html import render_html
 from vexproof.report.openvex import CONTEXT, openvex, problems
 
+APPROVED = {"pillow@4.3.0:GHSA-gone": "d1"}
+
 
 def _by_name(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {s["vulnerability"]["name"]: s for s in document["statements"]}
 
 
 def test_openvex_document_and_statements() -> None:
-    document = openvex(context(*mixed(), profile=PUBLIC), author="Acme Security")
+    document = openvex(
+        context(*mixed(), profile=PUBLIC, approvals=APPROVED), author="Acme Security"
+    )
     assert problems(document) == []
     assert document["@context"] == CONTEXT
     assert re.fullmatch(r"https://openvex\.dev/docs/public/vex-[0-9a-f]{64}", document["@id"])
@@ -50,8 +54,16 @@ def test_openvex_document_and_statements() -> None:
     gone = statements["GHSA-gone"]
     assert gone["status"] == "not_affected"
     assert gone["justification"] == "vulnerable_code_not_in_execute_path"
-    assert gone["impact_statement"].startswith("vulnerable module never loaded by your code")
+    assert gone["impact_statement"].startswith(
+        "Approved by a person (approval d1): vulnerable module never loaded by your code"
+    )
     assert "action_statement" not in gone
+    # the other clear in the same document has no approval
+    waiting = statements["GHSA-dj0"]
+    assert waiting["status"] == "under_investigation"
+    assert waiting["status_notes"].startswith("Pending human review. vexproof found evidence")
+    assert "justification" not in waiting
+    assert "impact_statement" not in waiting
     opened = statements["GHSA-dj"]
     assert opened["status"] == "under_investigation"
     assert opened["status_notes"].startswith("no Python fix code to check against")
@@ -63,6 +75,19 @@ def test_openvex_is_deterministic_and_content_addressed() -> None:
     assert first == again  # statement order does not depend on input order
     changed = openvex(context(*mixed()[1:]))
     assert changed["@id"] != first["@id"]
+
+
+def test_only_an_approved_clear_exports_as_not_affected() -> None:
+    clears = {f.advisory.id: f.id for f in mixed() if f.verdict is Verdict.NOT_AFFECTED}
+    assert set(clears) == {"GHSA-gone", "GHSA-dj0"}
+    # a caller that never looked approvals up exports none
+    statuses = [s["status"] for s in openvex(context(*mixed()))["statements"]]
+    assert "not_affected" not in statuses
+    # an approval cannot turn anything but a clear into one
+    everything = {f.id: "d" for f in mixed()}
+    approved = _by_name(openvex(context(*mixed(), approvals=everything)))
+    names = {n for n, s in approved.items() if s["status"] == "not_affected"}
+    assert names == set(clears)
 
 
 def test_openvex_edge_cases() -> None:
@@ -101,7 +126,7 @@ def test_openvex_edge_cases() -> None:
     ],
 )
 def test_problems_finds_each_broken_rule(change: Any, problem: str) -> None:
-    document = openvex(context(*mixed()))
+    document = openvex(context(*mixed(), approvals=APPROVED))
     change(document)
     assert any(problem in p for p in problems(document)), problems(document)
 
@@ -148,6 +173,20 @@ def test_html_report_sections_and_evidence() -> None:
     assert "1 more already cleared" in text
     assert "(uncertain, reviewed)" in text
     assert "PIL.IcoImagePlugin.IcoFile.frame" in text
+
+
+def test_html_report_says_which_clears_were_approved() -> None:
+    def text(approvals: dict[str, str]) -> str:
+        page = render_html(context(*mixed(), approvals=approvals))
+        return " ".join(" ".join(_parse(page).text).split())
+
+    some = text(APPROVED)
+    assert "Approved by a person (d1)" in some
+    assert some.count("Awaiting approval") == 1
+    assert "1 not yet approved by a person" in some
+    every = text(APPROVED | {"django@2.0:GHSA-dj0": "d2"})
+    assert "Awaiting approval" not in every
+    assert "not yet approved" not in every
 
 
 def test_html_report_empty_and_without_profile() -> None:

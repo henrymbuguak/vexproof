@@ -7,12 +7,12 @@ scripts, so a hostile advisory cannot run code in the reader's browser.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from html import escape
 from urllib.parse import quote
 
 from vexproof.domain import Finding
-from vexproof.report.context import ReportContext
+from vexproof.report.context import ReportContext, awaiting_approval
 from vexproof.report.priority import (
     Outcome,
     Ranked,
@@ -104,9 +104,10 @@ def render_html(context: ReportContext) -> str:
         ),
         _section(
             "Not affected",
-            "Cleared with evidence: the vulnerable code is never loaded by your code.",
+            _cleared_lead(context),
             by_tier[Tier.NOT_AFFECTED],
             "Nothing cleared.",
+            context.approvals,
         ),
         _footer(context),
     ]
@@ -158,7 +159,24 @@ def _tiles(findings: Sequence[Finding]) -> str:
     return f'<section class="tiles">{body}</section>'
 
 
-def _section(title: str, lead: str, rows: Sequence[Ranked], empty: str) -> str:
+def _cleared_lead(context: ReportContext) -> str:
+    lead = "Cleared with evidence: the vulnerable code is never loaded by your code."
+    waiting = awaiting_approval(context)
+    if waiting:
+        lead += (
+            f" {waiting} not yet approved by a person: OpenVEX exports list those as under "
+            "investigation until someone approves them."
+        )
+    return lead
+
+
+def _section(
+    title: str,
+    lead: str,
+    rows: Sequence[Ranked],
+    empty: str,
+    approvals: Mapping[str, str] | None = None,
+) -> str:
     head = f'<h2>{escape(title)} <span class="meta">({len(rows)})</span></h2>'
     head += f'<p class="sub">{escape(lead)}</p>'
     if not rows:
@@ -166,22 +184,28 @@ def _section(title: str, lead: str, rows: Sequence[Ranked], empty: str) -> str:
     header = "".join(
         f"<th>{h}</th>" for h in ("Priority", "Advisory", "Package", "Fixed in", "Why")
     )
-    body = "".join(_row(r) for r in rows)
+    body = "".join(_row(r, approvals) for r in rows)
     return (
         f'<section>{head}<div class="scroll"><table><thead><tr>{header}</tr></thead>'
         f"<tbody>{body}</tbody></table></div></section>"
     )
 
 
-def _row(item: Ranked) -> str:
+def _row(item: Ranked, approvals: Mapping[str, str] | None = None) -> str:
+    """`approvals` is given for clears only: each row then says whether a person approved it."""
     f = item.finding
+    review = ""
+    if approvals is not None:
+        approval = approvals.get(f.id)
+        said = f"Approved by a person ({approval})" if approval else "Awaiting approval"
+        review = f'<div class="meta">{escape(said)}</div>'
     adv = f.advisory
     advisory = _link(f"https://osv.dev/vulnerability/{quote(adv.id, safe='')}", adv.id)
     summary = f"<div>{escape(adv.summary)}</div>" if adv.summary else ""
     reasons = "".join(f"<li>{escape(r)}</li>" for r in item.reasons[1:])
     return (
         f'<tr id="{escape(f.id)}"><td><span class="badge {TIER_CLASS[item.tier]}">'
-        f"{escape(item.tier.value)}</span></td>"
+        f"{escape(item.tier.value)}</span>{review}</td>"
         f'<td class="mono">{advisory}</td>'
         f'<td class="num">{escape(f.package.name)} {escape(f.package.version)}</td>'
         f'<td class="num"><span class="lbl">fixed in </span>{escape(adv.fixed_in or "-")}</td>'

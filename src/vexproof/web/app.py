@@ -6,11 +6,12 @@ import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
+import structlog
 import yaml
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -25,7 +26,7 @@ from vexproof.errors import VexproofError
 from vexproof.report.html import render_html
 from vexproof.report.openvex import openvex
 from vexproof.report.priority import Tier
-from vexproof.service import ScanRequest, model_config, payload, run_scan
+from vexproof.service import ScanRequest, approved_clears, model_config, payload, run_scan
 from vexproof.symbols.gold import GoldCase, load_gold
 from vexproof.web.jobs import STAGE_LABELS, Job, JobStore, Runner
 from vexproof.web.views import (
@@ -38,6 +39,8 @@ from vexproof.web.views import (
     trace,
     verdict_sentence,
 )
+
+log = structlog.get_logger(__name__)
 
 HERE = Path(__file__).parent
 GITHUB_URL = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?(\.git)?/?$")
@@ -66,6 +69,7 @@ class WebConfig:
 @dataclass
 class _Demo:
     view: ResultView | None = None
+    document: dict[str, Any] = field(default_factory=dict)
     loaded: bool = False
     extras: dict[str, Any] = field(default_factory=dict)
 
@@ -150,18 +154,29 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
         gold = _gold_or_empty(config.demo_gold)
         try:
             demo.view = result_view(document, profile, observed, gold)
+            demo.document = document
         except VexproofError:
             demo.view = None
         return demo.view
 
+    def with_approvals(view: ResultView, document: dict[str, Any]) -> ResultView:
+        """Read on every request: a clear may be approved while the app runs."""
+        try:
+            approvals = approved_clears(settings, document, view.record.findings)
+        except VexproofError as exc:
+            log.warning("approvals_unreadable", error=str(exc))
+            approvals = {}  # the safe direction: clears export as under investigation
+        return replace(view, approvals=approvals)
+
     def view_for(job_id: str) -> ResultView | None:
         if job_id == DEMO:
-            return demo_view()
+            view = demo_view()
+            return with_approvals(view, demo.document) if view else None
         job = store.get(job_id)
         if job is None or job.state != "done":
             return None
         document = json.loads(store.path(job_id).read_text(encoding="utf-8"))
-        return result_view(document, job.profile)
+        return with_approvals(result_view(document, job.profile), document)
 
     def not_found(what: str) -> HTMLResponse:
         return page("not_found.html", status=404, what=what)

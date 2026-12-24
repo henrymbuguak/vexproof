@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePath
 from urllib.parse import quote
 
-from vexproof.domain import Finding, ServiceProfile
+from vexproof.domain import Finding, ServiceProfile, Verdict
 
 _GITHUB = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 
@@ -21,11 +22,23 @@ class ReportContext:
     generated_at: datetime
     tooling: str
     profile: ServiceProfile | None = None
+    # finding id -> the approval that covers its clear now (ADR 0017). Empty unless the caller
+    # looked them up, so a report that forgets to can only export too few clears, never too many
+    approvals: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def product(self) -> str:
         """Package URL of the scanned project: pkg:github/<owner>/<repo>@<commit> when known."""
         return product_purl(self.source, self.commit)
+
+
+def awaiting_approval(context: ReportContext) -> int:
+    """Clears no person has approved: exported as under_investigation."""
+    return sum(
+        1
+        for f in context.findings
+        if f.verdict is Verdict.NOT_AFFECTED and f.id not in context.approvals
+    )
 
 
 def product_purl(source: str, commit: str | None) -> str:

@@ -41,12 +41,13 @@ from vexproof.pipeline import (
     selection_counts,
     verdict_counts,
 )
-from vexproof.report.context import ReportContext, short_symbol
+from vexproof.report.context import ReportContext, awaiting_approval, short_symbol
 from vexproof.report.html import render_html
 from vexproof.report.openvex import openvex, problems
 from vexproof.report.priority import Ranked, Tier, Upgrade, rank, upgrade_plan
 from vexproof.service import (
     ScanRequest,
+    approved_clears,
     closure_blockers,
     model_config,
     payload,
@@ -312,12 +313,18 @@ def scan_command(
     _render(result, service_profile)
     if outcome.stack is not None:
         _render_usage(outcome.stack)
+    document = payload(result, outcome.usage)
     if json_out:
-        document = payload(result, outcome.usage)
         json_out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         console.print(f"wrote {escape(str(json_out))}")
-    context = _context(result.source, result.commit, result.findings, service_profile)
-    _write_reports(context, html_out, vex_out)
+    try:
+        approvals = approved_clears(settings, document, result.findings)
+        context = _context(
+            result.source, result.commit, result.findings, service_profile, approvals
+        )
+        _write_reports(context, html_out, vex_out)
+    except VexproofError as exc:
+        _fail(str(exc))
 
 
 @app.command("show")
@@ -359,6 +366,7 @@ def _context(
     commit: str | None,
     findings: tuple[Finding, ...],
     profile: ServiceProfile | None,
+    approvals: dict[str, str],
 ) -> ReportContext:
     return ReportContext(
         source=source,
@@ -367,6 +375,7 @@ def _context(
         generated_at=datetime.now(UTC).replace(microsecond=0),
         tooling=f"vexproof {__version__}",
         profile=profile,
+        approvals=approvals,
     )
 
 
@@ -385,6 +394,12 @@ def _write_reports(
         statuses = [s["status"] for s in document["statements"]]
         counts = ", ".join(f"{statuses.count(x)} {x}" for x in sorted(set(statuses)))
         console.print(f"wrote {escape(str(vex_out))} (OpenVEX: {escape(counts)})")
+        waiting = awaiting_approval(context)
+        if waiting:
+            console.print(
+                f"{waiting} of those under_investigation are clears no person has approved yet: "
+                "run `vexproof propose`, then `vexproof approve`"
+            )
 
 
 @app.command("report")
@@ -409,6 +424,7 @@ def report_command(
             str(data["commit"]) if data.get("commit") else None,
             findings,
             service_profile,
+            approved_clears(Settings(), data, findings),
         )
         ranked = rank(findings, service_profile)
         _render_priorities(ranked, top)

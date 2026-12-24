@@ -59,7 +59,8 @@ def test_report_command_ranks_plans_and_exports(tmp_path: Path) -> None:
     assert "... and 1 more (--top 3 to list them all)" in text
     assert "Priority: fix soon 1, review 2, not affected 1" in text.replace("fix now 0, ", "")
     assert "Upgrade plan" in text
-    assert "(OpenVEX: 1 affected, 1 not_affected, 2 under_investigation)" in text
+    assert "(OpenVEX: 1 affected, 3 under_investigation)" in text
+    assert "1 of those under_investigation are clears no person has approved yet" in text
     document = json.loads(vex.read_text())
     assert problems(document) == []
     assert document["author"] == "Acme"

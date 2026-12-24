@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import sqlite3
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,8 +12,10 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from vexproof.approvals.store import ApprovalStore
 from vexproof.config import Settings
-from vexproof.domain import Verdict
+from vexproof.domain import Finding, Verdict
+from vexproof.errors import ApprovalError
 from vexproof.ingest.project import github_id, project_id
 from vexproof.ingest.python import commit_cutoff
 from vexproof.ingest.repo import checkout
@@ -258,6 +261,25 @@ def closure_blockers(document: Mapping[str, Any]) -> tuple[str, ...]:
     if not isinstance(closure, Mapping):
         return ("the scan did not record its module closure",)
     return tuple(str(b) for b in closure.get("blockers") or ())
+
+
+def approved_clears(
+    settings: Settings, document: Mapping[str, Any], findings: Sequence[Finding]
+) -> dict[str, str]:
+    """Finding id -> approval id, for each clear a person approved on the facts it rests on now."""
+    project = project_of(document)
+    if project is None or not settings.approvals_path.is_file():
+        return {}
+    blockers = closure_blockers(document)
+    try:
+        store = ApprovalStore(settings.approvals_path)
+        try:
+            found = {f.id: store.approval(project, f, blockers) for f in findings}
+        finally:
+            store.close()
+    except (sqlite3.Error, OSError) as exc:
+        raise ApprovalError(f"cannot read approvals in {settings.approvals_path}: {exc}") from exc
+    return {alert: draft.id for alert, draft in found.items() if draft is not None}
 
 
 def _traces(result: ScanResult) -> dict[str, Any]:

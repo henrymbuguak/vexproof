@@ -289,11 +289,10 @@ Three cases show each job:
   each with the reason.
 - **An upgrade plan:** for the shop, Pillow ≥ 13.0.0 and Django ≥ 4.2.26 close every reachable
   alert.
-- **OpenVEX** that other tools can consume: `not_affected` with the evidence for cleared alerts,
+- **OpenVEX** that other tools can consume: `not_affected` with the evidence for approved clears,
   `affected` with the call path and upgrade for reachable ones, and `under_investigation` for
-  open ones. **Exported clears are not reviewed by a person yet:** check each `not_affected`
-  before you rely on it. From `v0.4.0`, only clears that someone approved will be exported as
-  `not_affected`; the review commands already exist, but exports do not use them yet.
+  open ones. A clear is exported as `not_affected` only after a person approves it with
+  `vexproof approve`; until then it is `under_investigation`, pending review.
 - **A web app** for people who do not use a terminal. It meets WCAG 2.2 AA (checked with
   axe-core in light and dark themes, on desktop and phone widths), works without JavaScript,
   and allows no inline or third-party code.
@@ -357,14 +356,15 @@ The same result works from the command line:
 # Explain one alert: the model's pick, the verifier's checks and the call path
 uv run vexproof show examples/demo/findings.json GHSA-95q3-8gr9-gm8w
 
-# What to fix first, the upgrade plan, and the HTML and OpenVEX exports
-uv run vexproof report examples/demo/findings.json --profile examples/shop_profile.yaml \
-    --html report.html --openvex vex.json
-
 # Draft a clear for review, then approve or reject it in your own terminal
 uv run vexproof propose examples/demo/findings.json GHSA-68w8-qjq3-2gfm
 uv run vexproof drafts
 uv run vexproof approve <draft id>
+
+# What to fix first, the upgrade plan, and the HTML and OpenVEX exports. Only approved clears
+# are exported as not_affected
+uv run vexproof report examples/demo/findings.json --profile examples/shop_profile.yaml \
+    --html report.html --openvex vex.json
 
 # Compare the scan with the recorded run of the shop
 uv run vexproof eval examples/demo/findings.json --observed eval/observed/shop-1aa90f6.json \

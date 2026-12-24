@@ -366,7 +366,7 @@ Reachable verdicts need no approval to appear in a report, because a false alarm
 
 **What the export says about unapproved clears**
 
-Today `vexproof report --openvex` and the web download write `not_affected` for every clear, with no approval step. From the release that adds approval (`v0.4.0`), the export follows one rule: a statement is `not_affected` only when the alert has an approval record whose evidence hash matches the current evidence. Every other clear is exported as `under_investigation`, with status notes saying vexproof found the deciding modules never loaded and the clear is pending human review. The HTML report shows the same distinction. Until then, the README states plainly that exported clears are unreviewed.
+Up to `v0.3.0`, `vexproof report --openvex` and the web download wrote `not_affected` for every clear, with no approval step. From `v0.4.0`, every export follows one rule: a statement is `not_affected` only when the alert has an approval record whose evidence hash matches the current evidence. Every other clear is exported as `under_investigation`, with status notes saying vexproof found the deciding modules never loaded and the clear is pending human review. The HTML report shows the same distinction. Approvals are looked up when a report is made, and a report whose caller does not look them up exports no clear as `not_affected`. The verdicts in `findings.json` are vexproof's own record and do not change.
 
 **What the approval hash covers**
 

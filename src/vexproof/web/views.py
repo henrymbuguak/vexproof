@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -70,6 +71,7 @@ class ResultView:
     plans: list[Upgrade]
     outcomes: Outcomes
     evaluation: Evaluation | None
+    approvals: Mapping[str, str] = field(default_factory=dict)  # finding id -> approval id
 
     @property
     def name(self) -> str:
@@ -89,6 +91,7 @@ class ResultView:
             generated_at=datetime.now(UTC).replace(microsecond=0),
             tooling=tooling,
             profile=self.profile,
+            approvals=self.approvals,
         )
 
     @property
