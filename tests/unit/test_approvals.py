@@ -72,7 +72,8 @@ def _facts(finding: Finding) -> DecidingFacts:
     return facts
 
 
-BASE = _facts(_finding())
+CLEAR = _finding()
+BASE = _facts(CLEAR)
 
 
 def test_a_module_clear_is_decided_by_every_changed_module() -> None:
@@ -194,36 +195,37 @@ def store(tmp_path: Path) -> Iterator[ApprovalStore]:
 
 
 def test_a_proposal_is_pending_and_approves_nothing(store: ApprovalStore) -> None:
-    draft = store.propose(PROJECT, ALERT, BASE, "1aa90f6")
+    draft = store.propose(PROJECT, CLEAR, (), "1aa90f6")
     assert (draft.status, draft.digest, draft.facts) == (Status.PENDING, BASE.digest, BASE)
+    assert (draft.alert_id, draft.finding) == (ALERT, CLEAR)
     assert (draft.proposed_at, draft.scan_commit) == (WHEN, "1aa90f6")
     assert draft.reviewer is None
-    assert not store.is_approved(PROJECT, ALERT, BASE)
-    assert store.propose(PROJECT, ALERT, BASE, "another") == draft  # proposing again adds nothing
+    assert not store.is_approved(PROJECT, CLEAR, ())
+    assert store.propose(PROJECT, CLEAR, (), "another") == draft  # proposing again adds nothing
 
 
 def test_an_approval_covers_one_project_alert_and_set_of_facts(store: ApprovalStore) -> None:
-    draft = store.propose(PROJECT, ALERT, BASE)
+    draft = store.propose(PROJECT, CLEAR, ())
     approved = store.approve(draft.id, reviewer=" Ada ", channel="terminal")
     assert (approved.status, approved.reviewer) == (Status.APPROVED, "Ada")
     assert (approved.channel, approved.decided_at) == ("terminal", WHEN)
-    assert store.is_approved(PROJECT, ALERT, BASE)
-    assert store.propose(PROJECT, ALERT, BASE) == approved
-    assert not store.is_approved("pkg:github/acme/other", ALERT, BASE)
-    assert not store.is_approved(PROJECT, "GHSA-y:pillow@4.3.0", BASE)
-    assert not store.is_approved(PROJECT, ALERT, BASE.model_copy(update={"modules": ("PIL",)}))
-    assert not store.is_approved(PROJECT, ALERT, None)
+    assert store.is_approved(PROJECT, CLEAR, ())
+    assert store.propose(PROJECT, CLEAR, ()) == approved
+    assert not store.is_approved("pkg:github/acme/other", CLEAR, ())
+    assert not store.is_approved(PROJECT, CLEAR.model_copy(update={"id": "GHSA-y"}), ())
+    assert not store.is_approved(PROJECT, _finding(_evidence(changed_modules=("PIL",))), ())
+    assert not store.is_approved(PROJECT, CLEAR, ("computed import",))
 
 
 def test_rejecting_withdraws_an_approval_and_is_final(store: ApprovalStore) -> None:
-    draft = store.propose(PROJECT, ALERT, BASE)
+    draft = store.propose(PROJECT, CLEAR, ())
     store.approve(draft.id, reviewer="Ada", channel="web")
     rejected = store.reject(draft.id, reviewer="Ada", channel="web", reason=" loads at start ")
     assert (rejected.status, rejected.reason) == (Status.REJECTED, "loads at start")
-    assert not store.is_approved(PROJECT, ALERT, BASE)
+    assert not store.is_approved(PROJECT, CLEAR, ())
     with pytest.raises(ApprovalError, match="already rejected"):
         store.approve(draft.id, reviewer="Ada", channel="web")
-    again = store.propose(PROJECT, ALERT, BASE)
+    again = store.propose(PROJECT, CLEAR, ())
     assert again.id != draft.id
     assert again.status is Status.PENDING
     assert store.drafts(PROJECT, Status.REJECTED) == (rejected,)
@@ -232,7 +234,7 @@ def test_rejecting_withdraws_an_approval_and_is_final(store: ApprovalStore) -> N
 
 
 def test_a_decision_needs_a_name_a_reason_and_a_pending_draft(store: ApprovalStore) -> None:
-    draft = store.propose(PROJECT, ALERT, BASE)
+    draft = store.propose(PROJECT, CLEAR, ())
     with pytest.raises(ApprovalError, match="reviewer"):
         store.approve(draft.id, reviewer=" ", channel="terminal")
     with pytest.raises(ApprovalError, match="reason"):
@@ -251,10 +253,10 @@ def test_two_stores_on_one_file_share_drafts_and_decisions(tmp_path: Path) -> No
     path = tmp_path / "approvals.sqlite3"
     stores = [ApprovalStore(path) for _ in range(4)]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        drafts = list(pool.map(lambda s: s.propose(PROJECT, ALERT, BASE), stores))
+        drafts = list(pool.map(lambda s: s.propose(PROJECT, CLEAR, ()), stores))
     assert len({d.id for d in drafts}) == 1
     stores[0].approve(drafts[0].id, reviewer="Ada", channel="terminal")
-    assert stores[1].is_approved(PROJECT, ALERT, BASE)
+    assert stores[1].is_approved(PROJECT, CLEAR, ())
     for opened in stores:
         opened.close()
 
@@ -273,3 +275,10 @@ def test_approvals_are_kept_apart_from_the_cache() -> None:
     settings = Settings(_env_file=None)
     assert settings.approvals_path.parent == settings.state_dir
     assert settings.cache_dir not in settings.approvals_path.parents
+
+
+def test_only_a_supported_clear_can_be_proposed(store: ApprovalStore) -> None:
+    for finding, blockers in ((_finding(verdict=None), ()), (CLEAR, ("computed import",))):
+        with pytest.raises(ApprovalError, match="not a clear"):
+            store.propose(PROJECT, finding, blockers)
+    assert store.drafts() == ()

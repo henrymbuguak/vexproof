@@ -3,21 +3,29 @@
 from __future__ import annotations
 
 import functools
+import getpass
 import json
+import os
+import sqlite3
+import sys
+import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 from rich.console import Console
-from rich.markup import escape
+from rich.markup import escape as escape_markup
 from rich.table import Table
 
 from vexproof import __version__
+from vexproof.approvals.store import ApprovalStore, Draft, Status
 from vexproof.config import Settings
-from vexproof.domain import Finding, Level, ServiceProfile
+from vexproof.domain import Finding, Level, ServiceProfile, Verdict
 from vexproof.domain.profile import load_service_profile
-from vexproof.errors import IngestError, VexproofError
+from vexproof.errors import ApprovalError, IngestError, VexproofError
 from vexproof.evaluate import bench
 from vexproof.evaluate.markdown import render_markdown, summary_rows
 from vexproof.evaluate.score import evaluate, load_observation, load_record
@@ -37,7 +45,14 @@ from vexproof.report.context import ReportContext, short_symbol
 from vexproof.report.html import render_html
 from vexproof.report.openvex import openvex, problems
 from vexproof.report.priority import Ranked, Tier, Upgrade, rank, upgrade_plan
-from vexproof.service import ScanRequest, model_config, payload, run_scan
+from vexproof.service import (
+    ScanRequest,
+    closure_blockers,
+    model_config,
+    payload,
+    project_of,
+    run_scan,
+)
 from vexproof.symbols.gold import load_gold
 
 app = typer.Typer(help="Which dependency vulnerabilities actually reach your code, with proof.")
@@ -45,6 +60,20 @@ app = typer.Typer(help="Which dependency vulnerabilities actually reach your cod
 # (a stray "[/b]" crashes, "[link=...]" plants a hidden hyperlink) or as emoji codes (":cloud:").
 # Every dynamic value goes through `escape`; markup appears only in literals written here.
 console = Console(emoji=False)
+
+
+def escape(text: str) -> str:
+    """Untrusted text, safe to print: no markup, and no control or invisible formatting
+    characters, which could redraw the screen a reviewer decides from."""
+    return escape_markup(
+        "".join(
+            c
+            if c in "\n\t" or unicodedata.category(c) not in {"Cc", "Cf"}
+            else "\N{REPLACEMENT CHARACTER}"
+            for c in text
+        )
+    )
+
 
 LEVEL_LABELS = {
     Level.L0_NOT_IMPORTED.value: "not imported by your code (cleared)",
@@ -298,19 +327,22 @@ def show_command(
 ) -> None:
     """Explain one alert: its evidence level, candidate functions, fix commits and notes."""
     _, findings = _load_findings(findings_json)
-    wanted = advisory.upper()
-    matches = [
-        f
-        for f in findings
-        if f.id.upper() == wanted
-        or f.advisory.id.upper() == wanted
-        or wanted in (a.upper() for a in f.advisory.aliases)
-    ]
+    matches = _matching(findings, advisory)
     if not matches:
         console.print(f"[red]no finding matches {escape(advisory)}[/red]")
         raise typer.Exit(code=1)
     for finding in matches:
         _show(finding)
+
+
+def _matching(findings: tuple[Finding, ...], alert: str) -> list[Finding]:
+    """Findings with this finding id, advisory id or alias."""
+    wanted = alert.upper()
+    return [
+        f
+        for f in findings
+        if wanted in {f.id.upper(), f.advisory.id.upper(), *(a.upper() for a in f.advisory.aliases)}
+    ]
 
 
 def _load_findings(path: Path) -> tuple[dict[str, object], tuple[Finding, ...]]:
@@ -435,12 +467,17 @@ def _render_upgrades(plans: list[Upgrade]) -> None:
     console.print(table)
 
 
+def _one_line(text: str) -> str:
+    """Advisory text on one line, so it cannot pass for lines of vexproof's own output."""
+    return " ".join(text.split())
+
+
 def _show(f: Finding) -> None:
     """Print one finding; long lines (URLs, qualnames) soft-wrap so they stay copyable."""
     say = functools.partial(console.print, soft_wrap=True)
     adv, ev = f.advisory, f.evidence
     console.rule(escape(f"{adv.id} in {f.package.name} {f.package.version}"))
-    say(f"[bold]{escape(adv.summary or '(no summary)')}[/bold]")
+    say(f"[bold]{escape(_one_line(adv.summary) or '(no summary)')}[/bold]")
     aliases = ", ".join(adv.aliases) or "-"
     say(escape(f"aliases: {aliases} | fixed in: {adv.fixed_in or '-'}"))
     signals = f.signals
@@ -462,7 +499,7 @@ def _show(f: Finding) -> None:
         picked = escape(", ".join(ev.vulnerable_symbols))
         say(f"[bold]picked:[/bold] {picked}  [dim]({escape(ev.symbol_model or '')})[/dim]")
     if ev.symbol_quote:
-        say(escape(f'  advisory says: "{ev.symbol_quote}"'))
+        say(escape(f'  advisory says: "{_one_line(ev.symbol_quote)}"'))
     if ev.call_chain:
         how = (
             f"uncertain hops reviewed by {ev.chain_model}" if ev.chain_model else "all hops certain"
@@ -487,6 +524,163 @@ def _show(f: Finding) -> None:
         say(escape(f"  check passed: {check}"))
     for note in ev.notes:
         say(escape(f"  note: {note}"))
+
+
+@app.command("propose")
+def propose_command(
+    findings_json: Annotated[Path, typer.Argument(help="JSON written by `vexproof scan --json`")],
+    alerts: Annotated[
+        list[str] | None, typer.Argument(help="Advisory id, alias (CVE-...) or finding id")
+    ] = None,
+    every: Annotated[bool, typer.Option("--all", help="Propose every clear in the scan")] = False,
+) -> None:
+    """Draft clears for a person to approve. A draft changes nothing until it is approved."""
+    data, findings = _load_findings(findings_json)
+    if bool(alerts) == every:
+        _fail("name the alerts to propose, or use --all for every clear")
+    project = project_of(data)
+    if project is None:
+        _fail("this file does not say which project it scanned; scan again to propose its clears")
+    chosen: dict[str, Finding] = {}
+    if every:
+        chosen = {f.id: f for f in findings if f.verdict is Verdict.NOT_AFFECTED}
+    for alert in alerts or ():
+        matches = _matching(findings, alert)
+        if not matches:
+            _fail(f"no finding matches {alert}")
+        chosen |= {f.id: f for f in matches}
+    commit = str(data["commit"]) if data.get("commit") else None
+    refused = 0
+    with _approvals() as store:
+        for finding in chosen.values():
+            try:
+                draft = store.propose(project, finding, closure_blockers(data), commit)
+            except ApprovalError as exc:
+                refused += 1
+                console.print(f"[red]not proposed:[/red] {escape(str(exc))}", soft_wrap=True)
+                continue
+            console.print(
+                f"{draft.id}  {escape(draft.alert_id)}  {draft.status.value}", soft_wrap=True
+            )
+    if refused:
+        raise typer.Exit(code=1)
+    if chosen:
+        console.print("Review each one in your own terminal: vexproof approve <draft id>")
+    else:
+        console.print("This scan has no clears to propose.")
+
+
+@app.command("drafts")
+def drafts_command(
+    status: Annotated[Status | None, typer.Option(help="Show only drafts with this status")] = None,
+) -> None:
+    """List the drafts, and who decided them."""
+    with _approvals() as store:
+        found = store.drafts(status=status)
+    if not found:
+        console.print("no drafts")
+        return
+    for draft in found:
+        console.print(
+            f"{draft.id}  {draft.status.value:<14}  {escape(draft.alert_id)}  "
+            f"[dim]{escape(draft.project)}[/dim]",
+            soft_wrap=True,  # one line each, so ids stay copyable
+        )
+        if draft.reviewer:
+            why = f": {_one_line(draft.reason)}" if draft.reason else ""
+            console.print(escape(f"    by {draft.reviewer} ({draft.channel}){why}"), soft_wrap=True)
+
+
+@app.command("approve")
+def approve_command(
+    draft_id: Annotated[str, typer.Argument(help="Draft id, from `propose` or `drafts`")],
+) -> None:
+    """Approve a clear after reading its evidence. Only works for a person at a terminal."""
+    _require_person("approve")
+    with _approvals() as store:
+        draft = store.get(draft_id)
+        if draft.status is not Status.PENDING:
+            _fail(f"draft {draft_id} is already {draft.status.value}")
+        _show_draft(draft)
+        typed = typer.prompt("Type the alert id to approve it (anything else cancels)")
+        if typed.strip() != draft.alert_id:
+            console.print("[yellow]not approved:[/yellow] that is not the alert id")
+            raise typer.Exit(code=1)
+        decided = store.approve(draft_id, reviewer=_reviewer(), channel="terminal")
+        by = escape(decided.reviewer or "")
+        console.print(f"[green]approved[/green] {escape(decided.alert_id)} by {by}")
+
+
+@app.command("reject")
+def reject_command(
+    draft_id: Annotated[str, typer.Argument(help="Draft id, from `propose` or `drafts`")],
+) -> None:
+    """Reject a draft, or withdraw an approval. Only works for a person at a terminal."""
+    _require_person("reject")
+    with _approvals() as store:
+        draft = store.get(draft_id)
+        if draft.status is Status.REJECTED:
+            _fail(f"draft {draft_id} is already {draft.status.value}")
+        _show_draft(draft)
+        reason = typer.prompt("Why is this clear wrong")
+        decided = store.reject(draft_id, reviewer=_reviewer(), channel="terminal", reason=reason)
+        console.print(f"[yellow]rejected[/yellow] {escape(decided.alert_id)}")
+
+
+@contextmanager
+def _approvals() -> Iterator[ApprovalStore]:
+    """The approval store, with its errors shown as every other command shows them."""
+    try:
+        store = ApprovalStore(Settings().approvals_path)
+        try:
+            yield store
+        finally:
+            store.close()
+    except (VexproofError, sqlite3.Error, OSError) as exc:
+        _fail(str(exc))
+
+
+def _fail(message: str) -> NoReturn:
+    console.print(f"[red]error:[/red] {escape(message)}", soft_wrap=True)
+    raise typer.Exit(code=2)
+
+
+def _person_at_terminal() -> bool:
+    """A guard against mistakes and well-behaved agents, not a security boundary (ADR 0017)."""
+    automated = os.environ.get("CLAUDECODE") or os.environ.get("CI")
+    return not automated and sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _require_person(action: str) -> None:
+    if not _person_at_terminal():
+        _fail(
+            f"`vexproof {action}` needs a person at an interactive terminal. It does not run "
+            "from Claude Code, a script or CI: open a separate terminal and run it there"
+        )
+
+
+def _reviewer() -> str:
+    return str(typer.prompt("Your name, for the record", default=getpass.getuser()))
+
+
+def _show_draft(draft: Draft) -> None:
+    say = functools.partial(console.print, soft_wrap=True)
+    _show(draft.finding)
+    facts = draft.facts
+    console.rule("What the approval covers")
+    say(escape(f"project: {draft.project}"))
+    say(escape(f"scanned at commit: {draft.scan_commit or 'not recorded'}"))
+    say(escape(f"alert: {draft.alert_id}"))
+    if facts.kind == "module":
+        say("claim: your code never loads any module the fix changes:")
+        for module in facts.modules:
+            say(escape(f"  {module}"))
+        for url in facts.fix_commits:
+            say(escape(f"  fix commit: {url}"))
+    else:
+        say("claim: your production code never imports this package")
+    say(escape(f"closure checks: {', '.join(facts.reasons)}"))
+    say("It holds for later commits of this project until one of these facts changes.")
 
 
 @app.command("check-model")

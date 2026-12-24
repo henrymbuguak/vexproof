@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,6 +13,7 @@ import httpx
 
 from vexproof.config import Settings
 from vexproof.domain import Verdict
+from vexproof.ingest.project import github_id, project_id
 from vexproof.ingest.python import commit_cutoff
 from vexproof.ingest.repo import checkout
 from vexproof.intel.cache import Cache
@@ -195,6 +196,7 @@ def run_scan(
             )
     finally:
         cache.close()
+    result = replace(result, project=project_id(request.target, repo_path))
     return ScanOutcome(result=result, stack=stack, usage=usage(stack))
 
 
@@ -219,6 +221,7 @@ def payload(result: ScanResult, usage: dict[str, object] | None = None) -> dict[
     return {
         "source": result.source,
         "commit": result.commit,
+        "project": result.project,
         "timings_s": {k: round(v, 2) for k, v in result.timings_s.items()},
         "model": usage,
         "closure": None
@@ -240,6 +243,21 @@ def payload(result: ScanResult, usage: dict[str, object] | None = None) -> dict[
         "packages": [p.model_dump(mode="json") for p in result.packages],
         "findings": [f.model_dump(mode="json") for f in result.findings],
     }
+
+
+def project_of(document: Mapping[str, Any]) -> str | None:
+    """The project a findings document belongs to; None for a local scan older than `project`."""
+    project = document.get("project")
+    return str(project) if project else github_id(str(document.get("source") or ""))
+
+
+def closure_blockers(document: Mapping[str, Any]) -> tuple[str, ...]:
+    """The scan's module-closure blockers. A record without its closure supports no module
+    clear, so the missing closure is itself a blocker."""
+    closure = document.get("closure")
+    if not isinstance(closure, Mapping):
+        return ("the scan did not record its module closure",)
+    return tuple(str(b) for b in closure.get("blockers") or ())
 
 
 def _traces(result: ScanResult) -> dict[str, Any]:
