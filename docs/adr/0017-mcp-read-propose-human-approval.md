@@ -37,6 +37,12 @@ Settled when Phase 3 started, before any of it was built:
   path, so its approvals do not follow it when the folder moves (`ingest/project.py`).
 - **The terminal commands also refuse when `CLAUDECODE` or `CI` is set**, and untrusted text is
   printed without control characters, so an advisory cannot redraw what the reviewer reads.
+- **The review UI decides only on the reviewer's own computer.** The approve and reject endpoints
+  need a local address in the browser, `Sec-Fetch-Site: same-origin`, and a token signed for that
+  draft and that decision, which expires after an hour. The local address also stops a site that
+  points its own name at 127.0.0.1, and anyone else on the network when the app listens beyond
+  this computer. The demo is read-only (`web/guard.py`, `web/drafts.py`).
+- **A rejected clear says so** in exports: `under_investigation`, noting the reviewer's rejection.
 - **A rejection is final for its draft**, and withdraws an approval. It is stored with its reason
   on the reviewer's machine and can be exported; it is not written into the benchmark, whose
   labels stay with the people who curate them.

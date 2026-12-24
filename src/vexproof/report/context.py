@@ -25,6 +25,8 @@ class ReportContext:
     # finding id -> the approval that covers its clear now (ADR 0017). Empty unless the caller
     # looked them up, so a report that forgets to can only export too few clears, never too many
     approvals: Mapping[str, str] = field(default_factory=dict)
+    # finding id -> the draft in which a person rejected its clear, with no newer draft since
+    rejections: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def product(self) -> str:
@@ -33,11 +35,13 @@ class ReportContext:
 
 
 def awaiting_approval(context: ReportContext) -> int:
-    """Clears no person has approved: exported as under_investigation."""
+    """Clears nobody has decided: exported as under_investigation, like the rejected ones."""
     return sum(
         1
         for f in context.findings
-        if f.verdict is Verdict.NOT_AFFECTED and f.id not in context.approvals
+        if f.verdict is Verdict.NOT_AFFECTED
+        and f.id not in context.approvals
+        and f.id not in context.rejections
     )
 
 

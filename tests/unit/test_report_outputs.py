@@ -243,3 +243,13 @@ def test_openvex_names_typed_edges_on_the_path() -> None:
     last = chain[-1]  # the edited hop
     assert f"{last.symbol} ({last.file}:{last.line}, signal edge)" in notes
     assert ", signal edge)" not in notes.replace(f"{last.file}:{last.line}, signal edge)", "")
+
+
+def test_a_rejected_clear_says_so() -> None:
+    rejected = context(*mixed(), rejections={"pillow@4.3.0:GHSA-gone": "d1"})
+    statement = _by_name(openvex(rejected))["GHSA-gone"]
+    assert statement["status"] == "under_investigation"
+    assert statement["status_notes"].startswith("A reviewer rejected this clear")
+    text = " ".join(" ".join(_parse(render_html(rejected)).text).split())
+    assert "Rejected by a person (d1)" in text
+    assert "1 not yet approved by a person" in text  # the other clear

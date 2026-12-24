@@ -6,7 +6,6 @@ import functools
 import getpass
 import json
 import os
-import sqlite3
 import sys
 import unicodedata
 from collections.abc import Iterator
@@ -21,7 +20,7 @@ from rich.markup import escape as escape_markup
 from rich.table import Table
 
 from vexproof import __version__
-from vexproof.approvals.store import ApprovalStore, Draft, Status
+from vexproof.approvals.store import ApprovalStore, Draft, Status, open_store, with_status
 from vexproof.config import Settings
 from vexproof.domain import Finding, Level, ServiceProfile, Verdict
 from vexproof.domain.profile import load_service_profile
@@ -47,7 +46,7 @@ from vexproof.report.openvex import openvex, problems
 from vexproof.report.priority import Ranked, Tier, Upgrade, rank, upgrade_plan
 from vexproof.service import (
     ScanRequest,
-    approved_clears,
+    clear_reviews,
     closure_blockers,
     model_config,
     payload,
@@ -318,10 +317,8 @@ def scan_command(
         json_out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         console.print(f"wrote {escape(str(json_out))}")
     try:
-        approvals = approved_clears(settings, document, result.findings)
-        context = _context(
-            result.source, result.commit, result.findings, service_profile, approvals
-        )
+        reviews = clear_reviews(settings, document, result.findings)
+        context = _context(result.source, result.commit, result.findings, service_profile, reviews)
         _write_reports(context, html_out, vex_out)
     except VexproofError as exc:
         _fail(str(exc))
@@ -366,7 +363,7 @@ def _context(
     commit: str | None,
     findings: tuple[Finding, ...],
     profile: ServiceProfile | None,
-    approvals: dict[str, str],
+    reviews: dict[str, Draft],
 ) -> ReportContext:
     return ReportContext(
         source=source,
@@ -375,7 +372,8 @@ def _context(
         generated_at=datetime.now(UTC).replace(microsecond=0),
         tooling=f"vexproof {__version__}",
         profile=profile,
-        approvals=approvals,
+        approvals=with_status(reviews, Status.APPROVED),
+        rejections=with_status(reviews, Status.REJECTED),
     )
 
 
@@ -397,7 +395,7 @@ def _write_reports(
         waiting = awaiting_approval(context)
         if waiting:
             console.print(
-                f"{waiting} of those under_investigation are clears no person has approved yet: "
+                f"{waiting} of those under_investigation are clears nobody has reviewed yet: "
                 "run `vexproof propose`, then `vexproof approve`"
             )
 
@@ -424,7 +422,7 @@ def report_command(
             str(data["commit"]) if data.get("commit") else None,
             findings,
             service_profile,
-            approved_clears(Settings(), data, findings),
+            clear_reviews(Settings(), data, findings),
         )
         ranked = rank(findings, service_profile)
         _render_priorities(ranked, top)
@@ -647,12 +645,9 @@ def reject_command(
 def _approvals() -> Iterator[ApprovalStore]:
     """The approval store, with its errors shown as every other command shows them."""
     try:
-        store = ApprovalStore(Settings().approvals_path)
-        try:
+        with open_store(Settings().approvals_path) as store:
             yield store
-        finally:
-            store.close()
-    except (VexproofError, sqlite3.Error, OSError) as exc:
+    except VexproofError as exc:
         _fail(str(exc))
 
 
@@ -1083,7 +1078,8 @@ def serve_command(
     if host not in {"127.0.0.1", "localhost", "::1"}:
         console.print(
             "[yellow]note:[/yellow] listening beyond this computer. Anyone who can reach it can "
-            "start scans, which clone repositories and may call your model API."
+            "start scans, which clone repositories and may call your model API. Clears can still "
+            "only be approved from this computer."
         )
     console.print(f"vexproof web app on http://{escape(host)}:{port}")
     uvicorn.run(create_app(), host=host, port=port, log_level="warning")

@@ -374,7 +374,7 @@ The hash covers only the facts that decide a clear, so a live re-run that rewrit
 
 **The web route**
 
-The review UI is a second approval route, and today it is open to an agent: `_same_origin` in `web/app.py` accepts any request that sends neither `Origin` nor `Sec-Fetch-Site`, plain `curl` sends neither, and the app has no authentication. The approve endpoint will require `Sec-Fetch-Site: same-origin` and a per-form token, and the Claude Code settings deny requests to the approve URL. Like the terminal check, this stops mistakes rather than a determined agent, which can fetch the form, read the token and send any header; the guarantee stated below still rests on the export rule and the approval record.
+The review UI is a second approval route, and its scan form is open to an agent: `_same_origin` in `web/app.py` accepts any request that sends neither `Origin` nor `Sec-Fetch-Site`, plain `curl` sends neither, and the app has no authentication. The approve and reject endpoints therefore require a local address (`localhost`, `127.0.0.1` or `::1`), `Sec-Fetch-Site: same-origin` and a per-form token, and the Claude Code settings deny requests to the approve URL. Like the terminal check, this stops mistakes rather than a determined agent, which can fetch the form, read the token and send any header; the guarantee stated below still rests on the export rule and the approval record.
 
 **What this does and does not guarantee**
 
@@ -684,7 +684,7 @@ Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachab
 ### Phase 3: MCP server and Claude Code (week 5)
 
 - [ ] Build the FastMCP server with the seven tools, two resources and one prompt
-- [ ] Add drafts, the interactive approve command, the review UI page, and the export rule for unapproved clears in both the CLI and the web download
+- [x] Add drafts, the interactive approve command, the review UI page, and the export rule for unapproved clears in both the CLI and the web download (`approvals/`, `web/drafts.py`; #108 to #110 and the review UI)
 - [ ] Write the skill, the plugin and the project settings (the install hook is left out of `v0.4.0`)
 - [ ] Test end to end from Claude Code on a real repository
 

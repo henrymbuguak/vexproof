@@ -94,6 +94,7 @@ def context(
     *findings: Finding,
     profile: ServiceProfile | None = None,
     approvals: dict[str, str] | None = None,
+    rejections: dict[str, str] | None = None,
 ) -> ReportContext:
     return ReportContext(
         source=SOURCE,
@@ -103,6 +104,7 @@ def context(
         tooling="vexproof test",
         profile=profile,
         approvals=approvals or {},
+        rejections=rejections or {},
     )
 
 

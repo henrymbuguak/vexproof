@@ -19,8 +19,19 @@
         <h2 id="verdict-title">{{ verdict }}</h2>
         <ul class="reasons">
           {% for reason in item.reasons %}<li>{{ reason | sentence }}</li>{% endfor %}
-          {% if item.tier.value == 'not affected' %}<li>{% if view.approvals.get(f.id) %}Approved by a person (approval {{ view.approvals[f.id] }}).{% else %}Awaiting approval: until a person approves this clear, OpenVEX lists it as under investigation.{% endif %}</li>{% endif %}
         </ul>
+        {% if item.tier.value == 'not affected' %}
+        {% set review = view.reviews.get(f.id) %}
+        {% set status = review.status.value if review else '' %}
+        <p class="review-state">{% if status == 'approved' %}Approved by a person (approval <a href="/drafts/{{ review.id }}">{{ review.id }}</a>).{% elif status == 'rejected' %}Rejected by a person (draft <a href="/drafts/{{ review.id }}">{{ review.id }}</a>), so OpenVEX lists it as under investigation.{% else %}Awaiting approval: until a person approves this clear, OpenVEX lists it as under investigation.{% endif %}</p>
+        {% if status == 'pending_review' %}
+        <p><a class="button" href="/drafts/{{ review.id }}">Review this clear</a></p>
+        {% elif status != 'approved' and job_id != 'demo' %}
+        <form method="post" action="/scans/{{ job_id }}/alerts/{{ finding_key(f) | quote }}/propose">
+          <button class="button" type="submit">{{ 'Review this clear again' if status else 'Review this clear' }}</button>
+        </form>
+        {% endif %}
+        {% endif %}
       </section>
 
       {% if steps %}

@@ -292,8 +292,9 @@ Three cases show each job:
 - **OpenVEX** that other tools can consume: `not_affected` with the evidence for approved clears,
   `affected` with the call path and upgrade for reachable ones, and `under_investigation` for
   open ones. A clear is exported as `not_affected` only after a person approves it with
-  `vexproof approve`; until then it is `under_investigation`, pending review.
-- **A web app** for people who do not use a terminal. It meets WCAG 2.2 AA (checked with
+  `vexproof approve` or on the web app's Reviews page; until then it is `under_investigation`,
+  pending review.
+- **A web app** for people who do not use a terminal, including a page to review each clear. It meets WCAG 2.2 AA (checked with
   axe-core in light and dark themes, on desktop and phone widths), works without JavaScript,
   and allows no inline or third-party code.
 

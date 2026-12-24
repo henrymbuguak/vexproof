@@ -18,6 +18,9 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 - `vexproof propose`, `drafts`, `approve` and `reject`, to review clears from the terminal
   (#108, #109).
+- A Reviews page in the web app, to approve, reject or withdraw a clear after reading its
+  evidence. Decisions are accepted only from the app's own pages on the same computer.
+- Finished scans keep their links when the web app restarts.
 
 ## 0.3.0 - Phases 1 and 2: a benchmark, the installed set, and a review loop on native tools
 

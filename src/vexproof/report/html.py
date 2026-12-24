@@ -7,7 +7,7 @@ scripts, so a hostile advisory cannot run code in the reader's browser.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from html import escape
 from urllib.parse import quote
 
@@ -107,7 +107,7 @@ def render_html(context: ReportContext) -> str:
             _cleared_lead(context),
             by_tier[Tier.NOT_AFFECTED],
             "Nothing cleared.",
-            context.approvals,
+            context,
         ),
         _footer(context),
     ]
@@ -175,7 +175,7 @@ def _section(
     lead: str,
     rows: Sequence[Ranked],
     empty: str,
-    approvals: Mapping[str, str] | None = None,
+    cleared: ReportContext | None = None,
 ) -> str:
     head = f'<h2>{escape(title)} <span class="meta">({len(rows)})</span></h2>'
     head += f'<p class="sub">{escape(lead)}</p>'
@@ -184,20 +184,24 @@ def _section(
     header = "".join(
         f"<th>{h}</th>" for h in ("Priority", "Advisory", "Package", "Fixed in", "Why")
     )
-    body = "".join(_row(r, approvals) for r in rows)
+    body = "".join(_row(r, cleared) for r in rows)
     return (
         f'<section>{head}<div class="scroll"><table><thead><tr>{header}</tr></thead>'
         f"<tbody>{body}</tbody></table></div></section>"
     )
 
 
-def _row(item: Ranked, approvals: Mapping[str, str] | None = None) -> str:
-    """`approvals` is given for clears only: each row then says whether a person approved it."""
+def _row(item: Ranked, cleared: ReportContext | None = None) -> str:
+    """`cleared` is given for clears only: each row then says where its review stands."""
     f = item.finding
     review = ""
-    if approvals is not None:
-        approval = approvals.get(f.id)
-        said = f"Approved by a person ({approval})" if approval else "Awaiting approval"
+    if cleared is not None:
+        if f.id in cleared.approvals:
+            said = f"Approved by a person ({cleared.approvals[f.id]})"
+        elif f.id in cleared.rejections:
+            said = f"Rejected by a person ({cleared.rejections[f.id]})"
+        else:
+            said = "Awaiting approval"
         review = f'<div class="meta">{escape(said)}</div>'
     adv = f.advisory
     advisory = _link(f"https://osv.dev/vulnerability/{quote(adv.id, safe='')}", adv.id)
