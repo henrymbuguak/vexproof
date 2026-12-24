@@ -51,7 +51,8 @@ through the same loop.
   35 clears in 23 groups, none contradicted; 138 reachable verdicts confirmed; 47 false alarms;
   28 picked misses, half of the 56 of 18 December, which meets the Phase 2 target. Each change
   was measured first by a free replay and then by a targeted live run of only the requests it
-  changed; the last four cost $0.74, $0.57, $0.60 and $0.29.
+  changed; the last four cost $0.74, $0.57, $0.60 and $0.29. See
+  `eval/results/tuning-1f34257.md`, a free replay of the tagged code that reproduces the last run.
 
 ## 0.2.0 - Phase 0: Claude as a second model
 
