@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 import stamina
@@ -33,6 +34,12 @@ def _no_real_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VEXPROOF_TRACE_MAX_INPUT_TOKENS", "150000")
     monkeypatch.setenv("VEXPROOF_TRACE_MAX_SECONDS", "300")
     monkeypatch.setenv("VEXPROOF_TRACE_INVESTIGATE", "true")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_approvals(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Never read or write the developer's own approvals."""
+    monkeypatch.setenv("VEXPROOF_STATE_DIR", str(tmp_path / "state"))
 
 
 @pytest.fixture(autouse=True)

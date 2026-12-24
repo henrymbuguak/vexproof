@@ -174,18 +174,18 @@ class ApprovalStore:
             reason=reason.strip(),
         )
 
-    def is_approved(self, project: str, finding: Finding, blockers: Sequence[str]) -> bool:
-        """Whether a person approved this clear on exactly the facts that decide it now."""
+    def approval(self, project: str, finding: Finding, blockers: Sequence[str]) -> Draft | None:
+        """The approval of this clear on exactly the facts that decide it now, if there is one."""
         facts = deciding_facts(finding, blockers)
         if facts is None:
-            return False
+            return None
         with self._lock:
             row = self._conn.execute(
-                "SELECT 1 FROM drafts WHERE project = ? AND alert_id = ? AND digest = ? "
+                "SELECT * FROM drafts WHERE project = ? AND alert_id = ? AND digest = ? "
                 "AND status = ?",
                 (project, finding.id, facts.digest, Status.APPROVED),
             ).fetchone()
-        return row is not None
+        return None if row is None else _draft(row)
 
     def _decide(
         self,

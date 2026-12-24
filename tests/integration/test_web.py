@@ -13,8 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.report_fixtures import HOSTILE, SOURCE, finding, mixed
+from vexproof.approvals.store import ApprovalStore
 from vexproof.config import Settings
-from vexproof.domain import Verdict
+from vexproof.domain import Finding, Verdict
 from vexproof.report.openvex import problems
 from vexproof.web.app import WebConfig, create_app
 from vexproof.web.jobs import Job
@@ -193,6 +194,56 @@ def test_a_scan_from_start_to_result(client: TestClient) -> None:
     findings = client.get(f"/scans/{job_id}/download/findings.json").json()
     assert len(findings["findings"]) == 6
     assert client.get(f"/scans/{job_id}/download/other").status_code == 404
+
+
+def test_a_clear_is_exported_as_not_affected_once_approved(tmp_path: Path) -> None:
+    """Approvals are read on each request, on the demo and on a scan, and fail safe."""
+    demo = json.loads(Path("examples/demo/findings.json").read_text())
+    clear = next(f for f in demo["findings"] if f["verdict"] == "not_affected")
+    advisory = clear["advisory"]["id"]
+    config = _config(tmp_path)
+    config.demo_findings.write_text(json.dumps(demo))
+    settings = _settings(tmp_path)
+    with TestClient(create_app(settings, _runner(demo), config)) as client:
+        scan = _start(client)
+        _wait(client, scan)
+
+        def cleared(job: str) -> list[str]:
+            document = client.get(f"/scans/{job}/download/openvex.json").json()
+            assert problems(document) == []
+            return [
+                s["vulnerability"]["name"]
+                for s in document["statements"]
+                if s["status"] == "not_affected"
+            ]
+
+        def alert(job: str) -> str:
+            return client.get(f"/scans/{job}/alerts/{advisory}--django").text
+
+        for job in ("demo", scan):
+            assert cleared(job) == []
+            assert "14 of these 14 still need a person" in client.get(f"/scans/{job}").text
+            assert "Awaiting approval" in alert(job)
+            assert "&#34;status&#34;: &#34;under_investigation&#34;" in alert(job)
+
+        store = ApprovalStore(settings.approvals_path)
+        draft = store.propose(
+            "pkg:github/henrymbuguak/shopping-cart-using-django-2.0-and-python-3.6",
+            Finding.model_validate(clear),
+            (),
+        )
+        store.approve(draft.id, reviewer="Ada", channel="terminal")
+        store.close()
+        for job in ("demo", scan):
+            assert cleared(job) == [advisory]
+            assert "13 of these 14 still need a person" in client.get(f"/scans/{job}").text
+            assert f"Approved by a person (approval {draft.id})" in alert(job)
+            assert "&#34;status&#34;: &#34;not_affected&#34;" in alert(job)
+            report = client.get(f"/scans/{job}/download/report.html").text
+            assert f"Approved by a person ({draft.id})" in report
+
+        settings.approvals_path.write_text("not a database, but long enough to be read as one")
+        assert cleared(scan) == []
 
 
 def test_progress_page_before_the_scan_finishes(tmp_path: Path) -> None:

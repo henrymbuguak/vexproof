@@ -1,10 +1,12 @@
 """OpenVEX v0.2.0: one statement per alert, with the evidence behind its status.
 
-- not_affected: the machine-readable justification plus an impact statement saying how
-  vexproof knows (package never imported, or module never loaded).
+- not_affected: only a clear that a person approved on the facts it rests on now (ADR 0017).
+  The machine-readable justification, plus an impact statement saying how vexproof knows
+  (package never imported, or module never loaded) and naming the approval.
 - affected: an action statement (upgrade to the fixed version) and the verified call path in
   status_notes.
-- under_investigation: status_notes saying why it is still open.
+- under_investigation: status_notes saying why it is still open, which includes every clear
+  that nobody has approved.
 
 The document @id is derived from its content (as vexctl does), so the same findings give the
 same id.
@@ -24,12 +26,13 @@ from vexproof.report.priority import Ranked, Tier, rank
 CONTEXT = "https://openvex.dev/ns/v0.2.0"
 NOT_IN_EXECUTE_PATH = "vulnerable_code_not_in_execute_path"
 MAX_NOTE = 1000
+PENDING = "Pending human review. vexproof found evidence that this does not affect the project"
 
 
 def openvex(context: ReportContext, author: str = "vexproof") -> dict[str, Any]:
     ranked = {r.finding.id: r for r in rank(context.findings, context.profile)}
     statements = [
-        _statement(f, ranked[f.id], context.product)
+        _statement(f, ranked[f.id], context.product, context.approvals.get(f.id))
         for f in sorted(context.findings, key=lambda f: (f.package.name, f.advisory.id, f.id))
     ]
     digest = hashlib.sha256(
@@ -47,7 +50,9 @@ def openvex(context: ReportContext, author: str = "vexproof") -> dict[str, Any]:
     }
 
 
-def _statement(finding: Finding, ranked: Ranked, product: str) -> dict[str, Any]:
+def _statement(
+    finding: Finding, ranked: Ranked, product: str, approval: str | None
+) -> dict[str, Any]:
     advisory = finding.advisory
     vulnerability: dict[str, Any] = {
         "@id": f"https://osv.dev/vulnerability/{quote(advisory.id, safe='')}",
@@ -61,10 +66,15 @@ def _statement(finding: Finding, ranked: Ranked, product: str) -> dict[str, Any]
         "vulnerability": vulnerability,
         "products": [{"@id": product, "subcomponents": [{"@id": package_purl(finding)}]}],
     }
-    if finding.verdict is Verdict.NOT_AFFECTED:
+    if finding.verdict is Verdict.NOT_AFFECTED and approval is None:
+        statement["status"] = "under_investigation"
+        statement["status_notes"] = _clip(f"{PENDING}: {'; '.join(ranked.reasons)}")
+    elif finding.verdict is Verdict.NOT_AFFECTED:
         statement["status"] = "not_affected"
         statement["justification"] = finding.justification or NOT_IN_EXECUTE_PATH
-        statement["impact_statement"] = _clip("; ".join(ranked.reasons))
+        statement["impact_statement"] = (
+            f"Approved by a person (approval {approval}): {_clip('; '.join(ranked.reasons))}"
+        )
     elif finding.verdict is Verdict.AFFECTED:
         statement["status"] = "affected"
         statement["action_statement"] = _action(finding)

@@ -19,6 +19,7 @@
         <h2 id="verdict-title">{{ verdict }}</h2>
         <ul class="reasons">
           {% for reason in item.reasons %}<li>{{ reason | sentence }}</li>{% endfor %}
+          {% if item.tier.value == 'not affected' %}<li>{% if view.approvals.get(f.id) %}Approved by a person (approval {{ view.approvals[f.id] }}).{% else %}Awaiting approval: until a person approves this clear, OpenVEX lists it as under investigation.{% endif %}</li>{% endif %}
         </ul>
       </section>
 

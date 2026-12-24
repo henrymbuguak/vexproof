@@ -90,7 +90,11 @@ def finding(
     )
 
 
-def context(*findings: Finding, profile: ServiceProfile | None = None) -> ReportContext:
+def context(
+    *findings: Finding,
+    profile: ServiceProfile | None = None,
+    approvals: dict[str, str] | None = None,
+) -> ReportContext:
     return ReportContext(
         source=SOURCE,
         commit=COMMIT,
@@ -98,6 +102,7 @@ def context(*findings: Finding, profile: ServiceProfile | None = None) -> Report
         generated_at=WHEN,
         tooling="vexproof test",
         profile=profile,
+        approvals=approvals or {},
     )
 
 

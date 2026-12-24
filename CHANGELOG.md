@@ -3,6 +3,22 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
+## Unreleased
+
+### Changed
+
+- **OpenVEX exports list a clear as `not_affected` only after a person approves it** (ADR 0017).
+  Every other clear is now `under_investigation`, with a note that it is pending review. This
+  changes the output of `scan --openvex`, `report --openvex` and the web download: tools that
+  read these files will see fewer suppressed alerts until the clears are approved. The verdicts
+  in `findings.json` do not change. The HTML report and the web pages say which clears are
+  approved.
+
+### Added
+
+- `vexproof propose`, `drafts`, `approve` and `reject`, to review clears from the terminal
+  (#108, #109).
+
 ## 0.3.0 - Phases 1 and 2: a benchmark, the installed set, and a review loop on native tools
 
 Phase 1 built the benchmark vexproof is now measured on (py-reachability-bench `v0.1.0`, six
