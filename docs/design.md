@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, approximate 95% upper bound assuming independent groups | 11.7% from 24 tuning groups (`vexproof bench`, 1 December, restated 9 and 12 December: 37 clears, none contradicted by a production-shaped run, and all 37 labelled not-reachable); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | Not tested | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -90,7 +90,7 @@ vexproof already has the right trust model; what it lacks is reach, evidence and
 | --- | --- | --- |
 | Most alerts stay open | 172 of 231 open | Agent loop |
 | Accuracy rests on a tiny sample | 14 hand labels, two Django projects | Evaluation plan |
-| The false-clear claim is weak | 24 tuning groups bound the rate below 11.7%, and only 3 groups come from projects the rules were not tuned on, a held-out bound near 63% | Evaluation plan |
+| The false-clear claim is weak | 23 tuning groups bound the rate below 12.2%, and only 3 groups come from projects the rules were not tuned on, a held-out bound near 63% | Evaluation plan |
 | A wrong pick with a real quote can pass | The verifier checks grounding, not meaning | Agent loop, verifier contract |
 | No tool use, no MCP, no Claude | The model only picks among candidates | Provider layer, MCP server |
 | Untrusted text reaches the model untested | Advisories and commits are attacker-writable | Security and threat model |
@@ -180,7 +180,7 @@ Model use grows in five places, and each one is admitted only because a determin
 | 1 | Pick the vulnerable functions (per alert) | One call per alert | Unchanged, on Claude with structured outputs | Each name is a candidate; quote is in the advisory | Smallest that passes `check-model` | Phase 0 |
 | 2 | Review uncertain hops (per target) | JSON-action loop | Same loop on native tools, with `accept_path` | Accepted path re-verified hop by hop | Smallest that passes, escalating | Phase 2 |
 | 3 | Investigate targets with no candidate path | No model call | Same loop proposes typed edges the call index cannot see | Edge-specific check in the cited file, anchored in reached code | Same as 2 | Phase 2 |
-| 4 | Map a fix onto the installed version | Alert left open | Model proposes the function that held the code before a rename or move | Function exists in the installed version; body similarity to the pre-fix code above a threshold. Feeds path search only, never a clear | Same as 1 | Phase 2 |
+| 4 | Map a fix onto the installed version | Alert left open | Built without the model: the function that held the code before a rename or move is found by body similarity (`static/drift.py`) | Function exists in the installed version; body similarity to the pre-fix code above a threshold. Feeds path search only, never a clear | None | Phase 2 |
 | 5 | Find the fix commit when the advisory names none | Alert left open | Model ranks commits from the vulnerable-to-fixed range | Commit lies in that range and touches the package; marked inferred. Feeds path search only, never a clear | Small | After release |
 | 6 | Explain a verdict in plain language | Raw evidence only | Short summary for the report and the MCP `explain_evidence` tool | Every file, line and name in the text must appear in the evidence record; otherwise the text is dropped | Small, batched | Phase 3 |
 
@@ -639,7 +639,7 @@ held-out groups were never checked against a run and stay as quoted until the re
   on those projects before then. The 11 hand-picked held-out projects had their blocker lists
   read in the feasibility passes, so they are reported as a separate tier and never pooled into
   the headline.
-- **Beside it:** the tuning-set bound, 11.7% from 24 groups today, always labelled as tuning and never quoted
+- **Beside it:** the tuning-set bound, 12.2% from 23 groups at `v0.3.0`, always labelled as tuning and never quoted
   alone.
 - **Long-run goal:** below 2%, about 150 held-out groups. Pass 2 shows what limits them: ten of
   sixteen candidates import by computed name in their own code, so held-out groups grow through
@@ -672,11 +672,13 @@ Phase 2 opens with the inventory, because the benchmark's labels showed what the
 - [x] Move synonym and wrapper repair into the Muse adapter (`llm/emulated_tools.py`: the OpenAI-compatible transport emulates tool calls, so path review has one loop; not yet checked live on Muse Spark, which needs a key)
 - [x] Add typed edges with one verifier check per kind, starting with signals and registries, each anchored in reached code; template edges wait for a Django template parser (`evidence/edges.py`, the `propose_edge` tool from `trace_path.v5`; ADR 0016 accepted; call paths in the VEX export name the edge kind)
 - [x] Run the loop, one target at a time in report order, on targets with no candidate path; add per-target budgets and trace recording (`trace_path.v6`: the same loop investigates with no candidate, and a search that lands on certain hops ends it; caps of 12 turns, 150,000 input tokens and 300 live seconds per target, set by `VEXPROOF_TRACE_MAX_*`, stop as `budget_exhausted`; every loop's steps, stop and usage go to the `traces` section of `findings.json`. measured on the tuning set: no verdict changes, `eval/results/phase2-investigation-tuning.md`)
-- [ ] Add version-drift mapping with its similarity check
-- [x] Move the Django notes into framework files
-- [ ] Run the benchmark with and without each addition (the project outline and wiring rules, #76 and #77: 8 more reachable verdicts labelled reachable, false alarms unchanged, `eval/results/phase2-wiring-rules-tuning.md`)
+- [x] Add version-drift mapping with its similarity check (#99, `static/drift.py`: deterministic, no model asked; 7 functions mapped on the tuning set, no verdict changed, `eval/results/phase2-guards-frameworks-drift.md`)
+- [x] Move the Django notes into framework files (#98, `prompts/frameworks/django.md`)
+- [x] Run the benchmark with and without each addition (one results file per step, listed in `eval/results/tuning-1f34257.md`: from the first full model run to `v0.3.0`, reachable verdicts labelled reachable 110 to 138, false alarms 45 to 47, picked misses 56 to 28)
 
 Acceptance: no advisory labelled reachable on the tuning set goes unraised; the picked-but-no-path group on the tuning set is halved; zero new false clears, whether contradicted by a run or labelled reachable; every agent verdict has a verifier-written evidence chain.
+
+Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachable advisory unraised (was 35), picked misses halved from 56 to 28, 35 clears in 23 groups with none contradicted by a run or labelled reachable (`eval/results/tuning-1f34257.md`). The hand-written loop stays the default (ADR 0025).
 
 ### Phase 3: MCP server and Claude Code (week 5)
 
@@ -819,7 +821,7 @@ The work stays in [henrymbuguak/vexproof](https://github.com/henrymbuguak/vexpro
 | --- | --- | --- |
 | `v0.1.0` | The hackathon version, as described in the case study; also `main`, frozen | Done, 18 Nov 2026 |
 | `v0.2.0` | Claude transport, extended request types, pick-independent clears | End of Phase 0 |
-| `v0.3.0` | Loop on native tools, typed edges, version-drift mapping | End of Phase 2 |
+| `v0.3.0` | Loop on native tools, typed edges, version-drift mapping | Done, 24 Dec 2026 (end of Phase 2) |
 | `v0.4.0` | MCP server, approval flow, Claude Code plugin | End of Phase 3 |
 | `v1.0.0` | Injection suite passed, held-out results published | End of Phase 5 |
 

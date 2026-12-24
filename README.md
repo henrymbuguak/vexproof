@@ -47,9 +47,9 @@ uv run vexproof serve      # open http://127.0.0.1:8000 and choose Demo result
 
 ---
 
-## Status on `develop` (9 December 2026)
+## Status on `develop` (24 December 2026)
 
-The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0024. Muse Spark stays the
+The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0025. Muse Spark stays the
 default model until the benchmark compares it with Claude, and no clear ever depends on a model
 ([ADR 0020](docs/adr/0020-model-may-block-never-enable-clear.md)).
 
@@ -58,24 +58,25 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | 0: Claude as a second model | **Released as [`v0.2.0`](CHANGELOG.md)** (19 November). Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5 matched every hand-checked pick (13 of 13 on the shop, 9 of 9 on justdjango for Haiku), and no clear was contradicted at run time |
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
 | 1: Public benchmark | **Complete** (9 December). [py-reachability-bench `v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0): 42 pinned projects (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and 357 advisory labels on three tuning projects, each confirmed by a second method. `vexproof bench` scores clears against both the runs and the labels |
-| 2: Agent loop with cached tool calls | Planned |
+| 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
 | 3: MCP server and Claude Code integration | Planned |
 | 4: Prompt-injection test suite | Planned |
 | 5: Release | Planned |
 
 **What the false-clear figure means today.** Clears are not independent, so they are counted in
 groups that share a deciding module. On the six projects whose rules were written against their
-code or because of their results, `vexproof bench` finds 37 clears in 24 groups, none
-contradicted by a production-shaped run: an approximate 95% upper bound of 11.7%, assuming
-independent groups ([eval/results/phase1-baseline-tuning.md](eval/results/phase1-baseline-tuning.md)).
+code or because of their results, `vexproof bench` finds 35 clears in 23 groups, none
+contradicted by a production-shaped run: an approximate 95% upper bound of 12.2%, assuming
+independent groups ([eval/results/tuning-1f34257.md](eval/results/tuning-1f34257.md)). Before
+Phase 2 it was 37 clears in 24 groups, 11.7%.
 The figure quoted until 1 December, 30 groups and 9.5%, held one wrong clear (a gunicorn advisory
 on a project gunicorn serves), which the benchmark found once it ran each project's real server
 (ADR 0023). The 3 groups from hand-picked projects nobody tuned on (63.2%) were never checked
 against a run and are replaced at release. The dataset's advisory labels, now on all six tuning
-projects and confirmed by a run for every reachable and native-code label, agree with every
-clear. They also show a gap: 35 reachable advisories in packages installed beside the pinned
-requirements (certifi, idna, urllib3 and requests) are never raised. The benchmark's headline will be the
-held-out figure from projects chosen by a fixed rule, published unchanged at `v1.0.0`; below 2%
+projects and confirmed by a run for every reachable and native-code label, contradict no
+clear. They also showed a gap, closed in Phase 2: 35 reachable advisories in packages installed
+beside the pinned requirements (certifi, idna, urllib3 and requests) were never raised. The benchmark's
+headline will be the held-out figure from projects chosen by a fixed rule, published unchanged at `v1.0.0`; below 2%
 needs about 150 held-out groups. The pinned projects, the selection rule and the held-out
 protocol are in the benchmark dataset,
 [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench). Details:
