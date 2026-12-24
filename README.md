@@ -59,7 +59,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
 | 1: Public benchmark | **Complete** (9 December). [py-reachability-bench `v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0): 42 pinned projects (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and 357 advisory labels on three tuning projects, each confirmed by a second method. `vexproof bench` scores clears against both the runs and the labels |
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
-| 3: MCP server and Claude Code integration | In progress: human approval of clears comes first ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)) |
+| 3: MCP server and Claude Code integration | In progress: human approval of clears ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)) and a [read-only MCP server](#8-use-it-from-claude-code-optional) are in; proposing clears from Claude Code is next |
 | 4: Prompt-injection test suite | Planned |
 | 5: Release | Planned |
 
@@ -455,6 +455,32 @@ checked against its published SHA-256, and runs as a non-root user. Compose read
 when the container starts and never copies it into the image. If your `.env` points at Ollama
 on `localhost`, the container reaches it on your computer automatically.
 
+### 8. Use it from Claude Code (optional)
+
+`vexproof mcp` serves scans and their evidence over the Model Context Protocol (MCP). Register it
+once, from this folder:
+
+```bash
+claude mcp add --scope user vexproof -- uv run --directory "$PWD" --extra mcp vexproof mcp
+```
+
+Then open Claude Code in any Python project and ask, for example, "scan this project with
+vexproof and explain the most urgent alerts".
+
+| Tool | What it does |
+| --- | --- |
+| `scan_project` | Starts a scan of a folder, or of a GitHub repository at a commit |
+| `scan_status` | Reports progress, then counts by verdict |
+| `list_alerts` | Lists alerts, most urgent first, by verdict, package or severity |
+| `get_alert`, `explain_evidence` | Show one alert, and why it has its verdict |
+
+- A scan uses no model unless you ask for one, so it can clear alerts but not prove any
+  reachable. `VEXPROOF_MCP_MAX_TOKENS` (500,000 by default) caps what all the model scans of one
+  session can spend together. Calls already under way when it is reached still finish.
+- No tool approves a clear. You do that yourself, in your own terminal or on the web app's
+  Reviews page.
+- The web app opens the same scans, at `/scans/<scan id>`.
+
 ## How vexproof decides
 
 ### Evidence levels
@@ -609,6 +635,7 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
 | `src/vexproof/approvals/` | What a person's approval of a clear covers, and the record of it |
 | `src/vexproof/report/` | Priority, upgrade plan, OpenVEX and HTML |
 | `src/vexproof/web/` | The web app |
+| `src/vexproof/mcp_server/` | The MCP server for Claude Code and other clients |
 | `src/vexproof/evaluate/`, `eval/` | The evaluation: workloads, observations, gold answers, results |
 | `docs/adr/`, `docs/design.md` | 22 architecture decision records; the upgrade design and plan |
 | `tests/` | 457 offline tests on synthetic fixtures |

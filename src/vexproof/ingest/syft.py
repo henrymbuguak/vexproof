@@ -31,7 +31,12 @@ def pinned_syft_version(versions_file: Path) -> str | None:
 def _run(cmd: list[str]) -> str:
     try:
         result = subprocess.run(  # noqa: S603 - fixed executable resolved via shutil.which
-            cmd, capture_output=True, text=True, timeout=_SYFT_TIMEOUT_S, check=True
+            cmd,
+            stdin=subprocess.DEVNULL,  # never ours: over MCP it carries the protocol
+            capture_output=True,
+            text=True,
+            timeout=_SYFT_TIMEOUT_S,
+            check=True,
         )
     except subprocess.TimeoutExpired as exc:
         raise IngestError(f"syft timed out after {_SYFT_TIMEOUT_S}s") from exc

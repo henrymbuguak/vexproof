@@ -16,9 +16,9 @@ from tests.report_fixtures import HOSTILE
 from vexproof.approvals.store import Draft, Status, open_store
 from vexproof.config import Settings
 from vexproof.domain import Finding
+from vexproof.jobs import Job
 from vexproof.web.app import WebConfig, create_app
 from vexproof.web.guard import FORM_LIFETIME_S, FormTokens
-from vexproof.web.jobs import Job
 
 DEMO: dict[str, Any] = json.loads(Path("examples/demo/findings.json").read_text())
 CLEAR = next(f for f in DEMO["findings"] if f["verdict"] == "not_affected")

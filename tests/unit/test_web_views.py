@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from tests.report_fixtures import CHAIN, finding, mixed
 from vexproof.domain import Verdict
+from vexproof.jobs import Job
 from vexproof.report.priority import rank
-from vexproof.web.jobs import Job
 from vexproof.web.views import repo_name, result_view, trace, verdict_sentence
 
 

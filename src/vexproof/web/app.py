@@ -23,6 +23,7 @@ from vexproof.config import Settings
 from vexproof.domain import ServiceProfile
 from vexproof.domain.profile import load_service_profile
 from vexproof.errors import VexproofError
+from vexproof.jobs import STAGE_LABELS, Job, JobStore, Runner
 from vexproof.report.html import render_html
 from vexproof.report.openvex import openvex
 from vexproof.report.priority import Tier
@@ -37,7 +38,6 @@ from vexproof.service import (
 from vexproof.symbols.gold import GoldCase, load_gold
 from vexproof.web.drafts import add_draft_routes
 from vexproof.web.guard import read_form
-from vexproof.web.jobs import STAGE_LABELS, Job, JobStore, Runner
 from vexproof.web.views import (
     SHOWN_OPEN,
     TIER_CLASS,
@@ -101,7 +101,7 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
     settings = settings or Settings()
     config = config or WebConfig()
     store = JobStore(
-        config.results_dir or settings.cache_dir / "web",
+        config.results_dir or settings.scans_dir,
         runner or default_runner(settings),
         config.queue_limit,
     )

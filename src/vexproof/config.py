@@ -63,6 +63,13 @@ class Settings(BaseSettings):
         default="cache", alias="VEXPROOF_MODEL_MODE"
     )
     model_max_tokens: int = Field(default=1_000_000, gt=0, alias="VEXPROOF_MODEL_MAX_TOKENS")
+    mcp_max_tokens: int = Field(
+        default=500_000,
+        gt=0,
+        alias="VEXPROOF_MCP_MAX_TOKENS",
+        description="Model tokens an MCP client can spend through one server process, over all "
+        "the scans that ask for a model",
+    )
     # caps on each target's trace loop (one target at a time, in report order)
     trace_max_turns: int = Field(default=12, gt=0, alias="VEXPROOF_TRACE_MAX_TURNS")
     trace_max_input_tokens: int = Field(
@@ -87,6 +94,11 @@ class Settings(BaseSettings):
     price_output_per_m: float | None = Field(
         default=None, ge=0, alias="VEXPROOF_PRICE_OUTPUT_PER_M"
     )
+
+    @property
+    def scans_dir(self) -> Path:
+        """Finished scans by id, shared by the web app and the MCP server."""
+        return self.cache_dir / "web"
 
     @property
     def approvals_path(self) -> Path:

@@ -1085,6 +1085,19 @@ def serve_command(
     uvicorn.run(create_app(), host=host, port=port, log_level="warning")
 
 
+@app.command("mcp")
+def mcp_command() -> None:
+    """Serve scans and evidence to Claude Code or another MCP client, over stdio."""
+    configure_logging()  # to stderr: stdout carries the protocol
+    try:
+        from vexproof.mcp_server.server import serve  # noqa: PLC0415 - the mcp extra is optional
+    except ImportError as exc:
+        # to stderr as well, where MCP clients look when a server does not start
+        Console(stderr=True).print("the MCP server needs its extra: uv sync --extra mcp")
+        raise typer.Exit(code=2) from exc
+    serve()
+
+
 @app.command("version")
 def version_command() -> None:
     """Print the vexproof version."""
