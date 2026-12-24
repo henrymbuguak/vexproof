@@ -19,3 +19,10 @@ class IntelError(VexproofError):
 
 class ApprovalError(VexproofError):
     """A VEX draft could not be proposed, read or decided."""
+
+
+class UnknownDraftError(ApprovalError):
+    """There is no draft with this id."""
+
+    def __init__(self, draft_id: str) -> None:
+        super().__init__(f"there is no draft {draft_id}")

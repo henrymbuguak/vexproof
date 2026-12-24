@@ -194,27 +194,32 @@ def store(tmp_path: Path) -> Iterator[ApprovalStore]:
     opened.close()
 
 
+def approved(store: ApprovalStore, project: str, finding: Finding, blockers: Any) -> bool:
+    found = store.review(project, finding, blockers)
+    return found is not None and found.status is Status.APPROVED
+
+
 def test_a_proposal_is_pending_and_approves_nothing(store: ApprovalStore) -> None:
     draft = store.propose(PROJECT, CLEAR, (), "1aa90f6")
     assert (draft.status, draft.digest, draft.facts) == (Status.PENDING, BASE.digest, BASE)
     assert (draft.alert_id, draft.finding) == (ALERT, CLEAR)
     assert (draft.proposed_at, draft.scan_commit) == (WHEN, "1aa90f6")
     assert draft.reviewer is None
-    assert not store.approval(PROJECT, CLEAR, ())
+    assert not approved(store, PROJECT, CLEAR, ())
     assert store.propose(PROJECT, CLEAR, (), "another") == draft  # proposing again adds nothing
 
 
 def test_an_approval_covers_one_project_alert_and_set_of_facts(store: ApprovalStore) -> None:
     draft = store.propose(PROJECT, CLEAR, ())
-    approved = store.approve(draft.id, reviewer=" Ada ", channel="terminal")
-    assert (approved.status, approved.reviewer) == (Status.APPROVED, "Ada")
-    assert (approved.channel, approved.decided_at) == ("terminal", WHEN)
-    assert store.approval(PROJECT, CLEAR, ())
-    assert store.propose(PROJECT, CLEAR, ()) == approved
-    assert not store.approval("pkg:github/acme/other", CLEAR, ())
-    assert not store.approval(PROJECT, CLEAR.model_copy(update={"id": "GHSA-y"}), ())
-    assert not store.approval(PROJECT, _finding(_evidence(changed_modules=("PIL",))), ())
-    assert not store.approval(PROJECT, CLEAR, ("computed import",))
+    decided = store.approve(draft.id, reviewer=" Ada ", channel="terminal")
+    assert (decided.status, decided.reviewer) == (Status.APPROVED, "Ada")
+    assert (decided.channel, decided.decided_at) == ("terminal", WHEN)
+    assert approved(store, PROJECT, CLEAR, ())
+    assert store.propose(PROJECT, CLEAR, ()) == decided
+    assert not approved(store, "pkg:github/acme/other", CLEAR, ())
+    assert not approved(store, PROJECT, CLEAR.model_copy(update={"id": "GHSA-y"}), ())
+    assert not approved(store, PROJECT, _finding(_evidence(changed_modules=("PIL",))), ())
+    assert not approved(store, PROJECT, CLEAR, ("computed import",))
 
 
 def test_rejecting_withdraws_an_approval_and_is_final(store: ApprovalStore) -> None:
@@ -222,7 +227,7 @@ def test_rejecting_withdraws_an_approval_and_is_final(store: ApprovalStore) -> N
     store.approve(draft.id, reviewer="Ada", channel="web")
     rejected = store.reject(draft.id, reviewer="Ada", channel="web", reason=" loads at start ")
     assert (rejected.status, rejected.reason) == (Status.REJECTED, "loads at start")
-    assert not store.approval(PROJECT, CLEAR, ())
+    assert not approved(store, PROJECT, CLEAR, ())
     with pytest.raises(ApprovalError, match="already rejected"):
         store.approve(draft.id, reviewer="Ada", channel="web")
     again = store.propose(PROJECT, CLEAR, ())
@@ -256,7 +261,7 @@ def test_two_stores_on_one_file_share_drafts_and_decisions(tmp_path: Path) -> No
         drafts = list(pool.map(lambda s: s.propose(PROJECT, CLEAR, ()), stores))
     assert len({d.id for d in drafts}) == 1
     stores[0].approve(drafts[0].id, reviewer="Ada", channel="terminal")
-    assert stores[1].approval(PROJECT, CLEAR, ())
+    assert approved(stores[1], PROJECT, CLEAR, ())
     for opened in stores:
         opened.close()
 
@@ -282,3 +287,15 @@ def test_only_a_supported_clear_can_be_proposed(store: ApprovalStore) -> None:
         with pytest.raises(ApprovalError, match="not a clear"):
             store.propose(PROJECT, finding, blockers)
     assert store.drafts() == ()
+
+
+def test_a_review_stands_at_the_live_draft_or_the_last_rejection(store: ApprovalStore) -> None:
+    assert store.review(PROJECT, CLEAR, ()) is None
+    first = store.propose(PROJECT, CLEAR, ())
+    assert store.review(PROJECT, CLEAR, ()) == first
+    rejected = store.reject(first.id, reviewer="Ada", channel="web", reason="no")
+    assert store.review(PROJECT, CLEAR, ()) == rejected
+    second = store.propose(PROJECT, CLEAR, ())
+    assert store.review(PROJECT, CLEAR, ()) == second
+    # a rejection covers the facts it was made on, like an approval
+    assert store.review(PROJECT, _finding(_evidence(changed_modules=("PIL",))), ()) is None

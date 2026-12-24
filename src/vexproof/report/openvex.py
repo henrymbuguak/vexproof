@@ -26,13 +26,17 @@ from vexproof.report.priority import Ranked, Tier, rank
 CONTEXT = "https://openvex.dev/ns/v0.2.0"
 NOT_IN_EXECUTE_PATH = "vulnerable_code_not_in_execute_path"
 MAX_NOTE = 1000
+REJECTED = (
+    "A reviewer rejected this clear, so the alert is still open. vexproof had found evidence that "
+    "it does not affect the project"
+)
 PENDING = "Pending human review. vexproof found evidence that this does not affect the project"
 
 
 def openvex(context: ReportContext, author: str = "vexproof") -> dict[str, Any]:
     ranked = {r.finding.id: r for r in rank(context.findings, context.profile)}
     statements = [
-        _statement(f, ranked[f.id], context.product, context.approvals.get(f.id))
+        _statement(f, ranked[f.id], context)
         for f in sorted(context.findings, key=lambda f: (f.package.name, f.advisory.id, f.id))
     ]
     digest = hashlib.sha256(
@@ -50,10 +54,9 @@ def openvex(context: ReportContext, author: str = "vexproof") -> dict[str, Any]:
     }
 
 
-def _statement(
-    finding: Finding, ranked: Ranked, product: str, approval: str | None
-) -> dict[str, Any]:
+def _statement(finding: Finding, ranked: Ranked, context: ReportContext) -> dict[str, Any]:
     advisory = finding.advisory
+    approval = context.approvals.get(finding.id)
     vulnerability: dict[str, Any] = {
         "@id": f"https://osv.dev/vulnerability/{quote(advisory.id, safe='')}",
         "name": advisory.id,
@@ -64,11 +67,14 @@ def _statement(
         vulnerability["aliases"] = list(advisory.aliases)
     statement: dict[str, Any] = {
         "vulnerability": vulnerability,
-        "products": [{"@id": product, "subcomponents": [{"@id": package_purl(finding)}]}],
+        "products": [{"@id": context.product, "subcomponents": [{"@id": package_purl(finding)}]}],
     }
     if finding.verdict is Verdict.NOT_AFFECTED and approval is None:
         statement["status"] = "under_investigation"
-        statement["status_notes"] = _clip(f"{PENDING}: {'; '.join(ranked.reasons)}")
+        statement["status_notes"] = _clip(
+            f"{REJECTED if finding.id in context.rejections else PENDING}: "
+            + "; ".join(ranked.reasons)
+        )
     elif finding.verdict is Verdict.NOT_AFFECTED:
         statement["status"] = "not_affected"
         statement["justification"] = finding.justification or NOT_IN_EXECUTE_PATH

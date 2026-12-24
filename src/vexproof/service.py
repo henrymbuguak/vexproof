@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -12,7 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
-from vexproof.approvals.store import ApprovalStore
+from vexproof.approvals.store import Draft, open_store
 from vexproof.config import Settings
 from vexproof.domain import Finding, Verdict
 from vexproof.errors import ApprovalError
@@ -263,23 +262,30 @@ def closure_blockers(document: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(str(b) for b in closure.get("blockers") or ())
 
 
-def approved_clears(
+def clear_reviews(
     settings: Settings, document: Mapping[str, Any], findings: Sequence[Finding]
-) -> dict[str, str]:
-    """Finding id -> approval id, for each clear a person approved on the facts it rests on now."""
+) -> dict[str, Draft]:
+    """Finding id -> where its review stands, for each clear someone has proposed on the facts
+    it rests on now."""
     project = project_of(document)
     if project is None or not settings.approvals_path.is_file():
         return {}
     blockers = closure_blockers(document)
-    try:
-        store = ApprovalStore(settings.approvals_path)
-        try:
-            found = {f.id: store.approval(project, f, blockers) for f in findings}
-        finally:
-            store.close()
-    except (sqlite3.Error, OSError) as exc:
-        raise ApprovalError(f"cannot read approvals in {settings.approvals_path}: {exc}") from exc
-    return {alert: draft.id for alert, draft in found.items() if draft is not None}
+    with open_store(settings.approvals_path) as store:
+        found = {f.id: store.review(project, f, blockers) for f in findings}
+    return {alert: draft for alert, draft in found.items() if draft is not None}
+
+
+def propose_clear(settings: Settings, document: Mapping[str, Any], finding: Finding) -> Draft:
+    """Draft one clear of a scan for a person to review."""
+    project = project_of(document)
+    if project is None:
+        raise ApprovalError(
+            "this scan does not say which project it is of; scan again to propose its clears"
+        )
+    commit = str(document["commit"]) if document.get("commit") else None
+    with open_store(settings.approvals_path) as store:
+        return store.propose(project, finding, closure_blockers(document), commit)
 
 
 def _traces(result: ScanResult) -> dict[str, Any]:

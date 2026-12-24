@@ -838,6 +838,9 @@ tbody th {
   border-color: var(--clear);
   background: var(--clear-bg);
 }
+.review-state {
+  margin: 1rem 0 0.75rem;
+}
 .reasons,
 .notes {
   margin: 0;

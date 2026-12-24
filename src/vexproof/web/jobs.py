@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -13,9 +14,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 import structlog
+from pydantic import ValidationError
 
 from vexproof.domain import ServiceProfile
 
+JOB_ID = re.compile(r"[0-9a-f]{12}")
 log = structlog.get_logger(__name__)
 
 State = Literal["queued", "running", "done", "failed"]
@@ -83,9 +86,44 @@ class JobStore:
     def path(self, job_id: str) -> Path:
         return self._root / job_id / "findings.json"
 
+    def document(self, job_id: str) -> dict[str, Any]:
+        """A finished scan's findings.json document."""
+        found: dict[str, Any] = json.loads(self.path(job_id).read_text(encoding="utf-8"))
+        return found
+
     def get(self, job_id: str) -> Job | None:
+        """A scan started by this process, or one that finished before it started."""
         with self._lock:
-            return self._jobs.get(job_id)
+            job = self._jobs.get(job_id)
+            if job is None:
+                job = self._finished_earlier(job_id)
+                if job is not None:
+                    self._jobs[job_id] = job
+            return job
+
+    def _finished_earlier(self, job_id: str) -> Job | None:
+        if not JOB_ID.fullmatch(job_id):  # it names a folder, and it comes from the address bar
+            return None
+        try:
+            document = self.document(job_id)
+        except (OSError, ValueError):
+            return None
+        profile = None
+        try:
+            saved = self._profile_path(job_id).read_text(encoding="utf-8")
+            profile = ServiceProfile.model_validate_json(saved)
+        except (OSError, ValidationError):  # none was given, or the scan is older than this file
+            pass
+        return Job(
+            id=job_id,
+            target=str(document.get("source") or ""),
+            commit=str(document.get("commit") or ""),
+            profile=profile,
+            state="done",
+        )
+
+    def _profile_path(self, job_id: str) -> Path:
+        return self._root / job_id / "profile.json"
 
     def pending(self) -> int:
         with self._lock:
@@ -112,7 +150,14 @@ class JobStore:
             document = self._runner(job, progress)
             out = self.path(job.id)
             out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(json.dumps(document), encoding="utf-8")
+            if job.profile is not None:
+                self._profile_path(job.id).write_text(
+                    job.profile.model_dump_json(), encoding="utf-8"
+                )
+            # in one step, so a scan cut off here is never read as a finished one
+            partial = out.with_suffix(".partial")
+            partial.write_text(json.dumps(document), encoding="utf-8")
+            partial.replace(out)
             job.state = "done"
         except Exception as exc:
             log.warning("web_scan_failed", job=job.id, error=str(exc))

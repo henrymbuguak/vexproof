@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import quote, urlsplit
 
 import structlog
 import yaml
@@ -26,8 +26,17 @@ from vexproof.errors import VexproofError
 from vexproof.report.html import render_html
 from vexproof.report.openvex import openvex
 from vexproof.report.priority import Tier
-from vexproof.service import ScanRequest, approved_clears, model_config, payload, run_scan
+from vexproof.service import (
+    ScanRequest,
+    clear_reviews,
+    model_config,
+    payload,
+    propose_clear,
+    run_scan,
+)
 from vexproof.symbols.gold import GoldCase, load_gold
+from vexproof.web.drafts import add_draft_routes
+from vexproof.web.guard import read_form
 from vexproof.web.jobs import STAGE_LABELS, Job, JobStore, Runner
 from vexproof.web.views import (
     SHOWN_OPEN,
@@ -45,7 +54,6 @@ log = structlog.get_logger(__name__)
 HERE = Path(__file__).parent
 GITHUB_URL = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?(\.git)?/?$")
 COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
-MAX_FORM_BYTES = 4096
 DEMO = "demo"
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -159,24 +167,24 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
             demo.view = None
         return demo.view
 
-    def with_approvals(view: ResultView, document: dict[str, Any]) -> ResultView:
+    def with_reviews(view: ResultView, document: dict[str, Any]) -> ResultView:
         """Read on every request: a clear may be approved while the app runs."""
         try:
-            approvals = approved_clears(settings, document, view.record.findings)
+            reviews = clear_reviews(settings, document, view.record.findings)
         except VexproofError as exc:
             log.warning("approvals_unreadable", error=str(exc))
-            approvals = {}  # the safe direction: clears export as under investigation
-        return replace(view, approvals=approvals)
+            reviews = {}  # the safe direction: clears export as under investigation
+        return replace(view, reviews=reviews)
 
     def view_for(job_id: str) -> ResultView | None:
         if job_id == DEMO:
             view = demo_view()
-            return with_approvals(view, demo.document) if view else None
+            return with_reviews(view, demo.document) if view else None
         job = store.get(job_id)
         if job is None or job.state != "done":
             return None
-        document = json.loads(store.path(job_id).read_text(encoding="utf-8"))
-        return with_approvals(result_view(document, job.profile), document)
+        document = store.document(job_id)
+        return with_reviews(result_view(document, job.profile), document)
 
     def not_found(what: str) -> HTMLResponse:
         return page("not_found.html", status=404, what=what)
@@ -194,15 +202,14 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
                 heading="That form came from another site",
                 what="Start the scan from this page instead.",
             )
-        body = await request.body()
-        if len(body) > MAX_FORM_BYTES:
+        form = await read_form(request)
+        if form is None:
             return page(
                 "not_found.html",
                 status=413,
                 heading="That form is too large",
                 what="Enter a repository address and a commit, then try again.",
             )
-        form = {k: v[0].strip() for k, v in parse_qs(body.decode("utf-8", "replace")).items()}
         errors = _validate(form)
         if errors:
             return page("home.html", status=422, demo=demo_view(), form=form, errors=errors)
@@ -224,7 +231,7 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
         if job_id != DEMO:
             job = store.get(job_id)
             if job is None:
-                return not_found("There is no scan with that link. Scans are kept until restart.")
+                return not_found("There is no scan with that link.")
             if job.state != "done":
                 return page("progress.html", job=job, name=repo_name(job.target))
         view = view_for(job_id)
@@ -265,6 +272,25 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
             verdict=verdict_sentence(item),
             statement=json.dumps(statement, indent=2) if statement else None,
         )
+
+    @app.post("/scans/{job_id}/alerts/{key}/propose", response_model=None)
+    def propose(request: Request, job_id: str, key: str) -> Response:
+        """Draft this clear and open its review. A draft decides nothing."""
+        if not _same_origin(request):
+            return page(
+                "not_found.html",
+                status=403,
+                heading="That form came from another site",
+                what="Open the alert in this app, then review it from there.",
+            )
+        view = view_for(job_id) if job_id != DEMO else None  # the demo is read-only
+        item = view.find(key) if view else None
+        if item is None:
+            return not_found("There is no clear to review with that link.")
+        draft = propose_clear(settings, store.document(job_id), item.finding)
+        return RedirectResponse(f"/drafts/{draft.id}", status_code=303)
+
+    add_draft_routes(app, settings, page)
 
     @app.get("/scans/{job_id}/download/{name}", response_model=None)
     def download(job_id: str, name: str) -> Response:

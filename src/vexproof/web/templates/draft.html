@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% set active = 'drafts' %}
+{% set f = draft.finding %}
+{% set ev = f.evidence %}
+{% set facts = draft.facts %}
+{% set status = draft.status.value %}
+{% block title %}{% if errors %}Error: {% endif %}Review {{ f.advisory.id }} in {{ facts.package }} | vexproof{% endblock %}
+{% macro text_field(id, name, label, hint, value) %}
+<div class="field{% if errors[id] %} field-error{% endif %}">
+  <label for="{{ id }}">{{ label }}</label>
+  {% if hint %}<p class="hint" id="{{ id }}-hint">{{ hint }}</p>{% endif %}
+  {% if errors[id] %}<p class="error" id="{{ id }}-error">{{ errors[id] }}</p>{% endif %}
+  <input id="{{ id }}" name="{{ name }}" type="text" autocomplete="off" spellcheck="false" required value="{{ value or '' }}"
+         {% if hint or errors[id] %}aria-describedby="{% if hint %}{{ id }}-hint{% endif %}{% if errors[id] %} {{ id }}-error{% endif %}"{% endif %}
+         {% if errors[id] %}aria-invalid="true"{% endif %}>
+</div>
+{% endmacro %}
+{% macro reject_form(title, lead, button) %}
+<section class="block" aria-labelledby="reject-title">
+  <h2 id="reject-title">{{ title }}</h2>
+  <p class="section-lead">{{ lead }}</p>
+  <form class="scan-form" method="post" action="/drafts/{{ draft.id }}/reject" novalidate>
+    <input type="hidden" name="token" value="{{ tokens.reject }}">
+    {{ text_field('reason', 'reason', 'Why this clear is wrong', '', form.reason) }}
+    {{ text_field('reject-reviewer', 'reviewer', 'Your name', 'Kept with the decision on this computer', form.reviewer) }}
+    <button class="button secondary" type="submit">{{ button }}</button>
+  </form>
+</section>
+{% endmacro %}
+{% block main %}
+<div class="wrap">
+  <p class="back"><a href="/drafts">Back to clears to review</a></p>
+  <header class="alert-head">
+    <p class="alert-pkg-line"><span class="badge badge-{{ {'approved': 'clear', 'rejected': 'now'}.get(status, 'review') }}">{{ {'approved': 'Approved', 'rejected': 'Rejected'}.get(status, 'Pending review') }}</span> {{ facts.package }} {{ facts.version }}</p>
+    <h1>{{ f.advisory.id }}</h1>
+    {% if f.advisory.summary %}<p class="lead">{{ f.advisory.summary }}</p>{% endif %}
+  </header>
+
+  {% if errors %}
+  <div class="error-summary" role="alert" tabindex="-1" data-focus>
+    <h2>Fix {{ 'this' if errors|length == 1 else 'these' }} to record your decision</h2>
+    <ul>{% for field, message in errors.items() %}<li><a href="#{{ field }}">{{ message }}</a></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <div class="alert-layout">
+    <div class="alert-body">
+      {% if draft.reviewer %}
+      <p>{{ 'Approved' if status == 'approved' else 'Rejected' }} by <strong>{{ draft.reviewer }}</strong> on {{ draft.decided_at.strftime('%Y-%m-%d at %H:%M UTC') }}, {{ 'in the web app' if draft.channel == 'web' else 'in a terminal' }}.{% if draft.reason %} Reason: {{ draft.reason }}{% endif %}</p>
+      {% endif %}
+
+      <section class="verdict verdict-clear" aria-labelledby="claim-title">
+        <h2 id="claim-title">{% if facts.kind == 'module' %}The claim: your code never loads any module the fix changes{% else %}The claim: your production code never imports this package{% endif %}</h2>
+        {% if facts.modules %}<ul class="reasons">{% for module in facts.modules %}<li><code>{{ module }}</code></li>{% endfor %}</ul>{% endif %}
+      </section>
+
+      {% if ev.notes %}
+      <section class="block" aria-labelledby="notes-title">
+        <h2 id="notes-title">Evidence</h2>
+        <ul class="notes">{% for note in ev.notes %}<li>{% if note.startswith('imported by production code') %}the package itself is {% endif %}{{ note }}</li>{% endfor %}</ul>
+      </section>
+      {% endif %}
+
+      {% if f.advisory.details %}
+      <section class="block" aria-labelledby="advisory-title">
+        <h2 id="advisory-title">What the advisory says</h2>
+        <blockquote class="quote"><p>{{ f.advisory.details | truncate(1500) }}</p><footer>From the advisory, not from vexproof.</footer></blockquote>
+      </section>
+      {% endif %}
+
+      <section class="block" aria-labelledby="covers-title">
+        <h2 id="covers-title">What an approval covers</h2>
+        <p>This alert in this project, for as long as the package version, the advisory’s fix commits, the modules above and the closure check stay the same. It carries over to later commits. If any of those change, the clear needs a new review.</p>
+      </section>
+
+      {% if status == 'rejected' %}
+      {% elif not can_decide %}
+      <section class="block" aria-labelledby="where-title">
+        <h2 id="where-title">Decide on the computer running vexproof</h2>
+        <p>Open this page there at its own address, such as http://127.0.0.1:8000, or run <code>vexproof approve {{ draft.id }}</code> in a terminal.</p>
+      </section>
+      {% elif status == 'approved' %}
+      {{ reject_form('Withdraw the approval', 'The clear goes back to under investigation in every export.', 'Withdraw approval') }}
+      {% else %}
+      <section class="block" aria-labelledby="approve-title">
+        <h2 id="approve-title">Approve</h2>
+        <p class="section-lead">OpenVEX exports will then list this alert as not affected.</p>
+        <form class="scan-form" method="post" action="/drafts/{{ draft.id }}/approve" novalidate>
+          <input type="hidden" name="token" value="{{ tokens.approve }}">
+          {{ text_field('alert', 'alert', 'Type the alert ID to confirm', draft.alert_id, form.alert) }}
+          {{ text_field('approve-reviewer', 'reviewer', 'Your name', 'Kept with the decision on this computer', form.reviewer) }}
+          <button class="button" type="submit">Approve this clear</button>
+        </form>
+      </section>
+      {{ reject_form('Reject', 'The alert stays under investigation, and your reason is kept.', 'Reject this clear') }}
+      {% endif %}
+    </div>
+
+    <aside class="alert-facts" aria-labelledby="facts-title">
+      <h2 id="facts-title">Facts</h2>
+      <dl>
+        <div><dt>Project</dt><dd>{{ draft.project }}</dd></div>
+        <div><dt>Scanned at</dt><dd>{{ draft.scan_commit[:12] if draft.scan_commit else 'Not recorded' }}</dd></div>
+        <div><dt>Fixed in</dt><dd>{{ f.advisory.fixed_in or 'No fix published' }}</dd></div>
+        <div><dt>Closure check</dt><dd>{{ facts.reasons | join(', ') | replace('_', ' ') }}</dd></div>
+        <div><dt>Draft</dt><dd>{{ draft.id }}</dd></div>
+      </dl>
+      <ul class="link-list">
+        <li><a href="https://osv.dev/vulnerability/{{ f.advisory.id | quote }}" rel="noopener noreferrer">Advisory on OSV.dev</a></li>
+        {% for url in facts.fix_commits %}{% if url.startswith('https://') %}<li><a href="{{ url }}" rel="noopener noreferrer">Fix commit {{ url.rsplit('/', 1)[-1][:10] }}</a></li>{% endif %}{% endfor %}
+      </ul>
+    </aside>
+  </div>
+</div>
+{% endblock %}

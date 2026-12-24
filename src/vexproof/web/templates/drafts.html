@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% set active = 'drafts' %}
+{% block title %}Clears to review | vexproof{% endblock %}
+{% macro row(draft) %}
+<li class="alert-row">
+  <span class="badge badge-{{ {'approved': 'clear', 'rejected': 'now'}.get(draft.status.value, 'review') }}">{{ {'approved': 'Approved', 'rejected': 'Rejected'}.get(draft.status.value, 'Pending') }}</span>
+  <div class="alert-main">
+    <p class="alert-title"><a href="/drafts/{{ draft.id }}">{{ draft.finding.advisory.id }}</a> <span class="alert-pkg">{{ draft.facts.package }} {{ draft.facts.version }}</span></p>
+    {% if draft.finding.advisory.summary %}<p class="alert-summary">{{ draft.finding.advisory.summary }}</p>{% endif %}
+    <p class="alert-why">{{ draft.project }}{% if draft.reviewer %}. Decided by {{ draft.reviewer }}{% if draft.reason %}: {{ draft.reason }}{% endif %}{% endif %}</p>
+  </div>
+  <p class="alert-fix">{{ (draft.decided_at or draft.proposed_at).strftime('%Y-%m-%d') }}</p>
+</li>
+{% endmacro %}
+{% block main %}
+<div class="wrap">
+  <header class="result-head">
+    <h1>Clears to review</h1>
+    <p class="lead">A clear says an alert does not affect your project. It is exported as not affected only after a person approves it.</p>
+  </header>
+  <section aria-labelledby="waiting-title">
+    <h2 id="waiting-title">Waiting for a decision</h2>
+    {% if waiting %}<ul class="alert-list">{% for draft in waiting %}{{ row(draft) }}{% endfor %}</ul>
+    {% else %}<p class="empty">Nothing is waiting. To add a clear, open it in a scan and choose “Review this clear”.</p>{% endif %}
+  </section>
+  {% if decided %}
+  <section class="block" aria-labelledby="decided-title">
+    <h2 id="decided-title">Decided</h2>
+    <ul class="alert-list">{% for draft in decided %}{{ row(draft) }}{% endfor %}</ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

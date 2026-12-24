@@ -237,7 +237,7 @@ def test_a_clear_is_exported_as_not_affected_once_approved(tmp_path: Path) -> No
         for job in ("demo", scan):
             assert cleared(job) == [advisory]
             assert "13 of these 14 still need a person" in client.get(f"/scans/{job}").text
-            assert f"Approved by a person (approval {draft.id})" in alert(job)
+            assert f'Approved by a person (approval <a href="/drafts/{draft.id}">' in alert(job)
             assert "&#34;status&#34;: &#34;not_affected&#34;" in alert(job)
             report = client.get(f"/scans/{job}/download/report.html").text
             assert f"Approved by a person ({draft.id})" in report

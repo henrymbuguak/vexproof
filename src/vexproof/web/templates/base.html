@@ -28,6 +28,7 @@
         <ul class="nav-list">
           <li><a href="/" {% if active == 'scan' %}aria-current="page"{% endif %}>New scan</a></li>
           {% if has_demo() %}<li><a href="/scans/demo" {% if active == 'demo' %}aria-current="page"{% endif %}>Demo result</a></li>{% endif %}
+          <li><a href="/drafts" {% if active == 'drafts' %}aria-current="page"{% endif %}>Reviews</a></li>
         </ul>
       </nav>
     </div>

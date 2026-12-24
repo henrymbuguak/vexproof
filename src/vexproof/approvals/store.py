@@ -14,7 +14,8 @@ from __future__ import annotations
 import secrets
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -23,7 +24,7 @@ from typing import Literal
 from vexproof.approvals.facts import DecidingFacts, deciding_facts
 from vexproof.domain import Finding
 from vexproof.domain.models import Frozen
-from vexproof.errors import ApprovalError
+from vexproof.errors import ApprovalError, UnknownDraftError
 
 SCHEMA_VERSION = 1
 _SCHEMA = """
@@ -174,16 +175,17 @@ class ApprovalStore:
             reason=reason.strip(),
         )
 
-    def approval(self, project: str, finding: Finding, blockers: Sequence[str]) -> Draft | None:
-        """The approval of this clear on exactly the facts that decide it now, if there is one."""
+    def review(self, project: str, finding: Finding, blockers: Sequence[str]) -> Draft | None:
+        """Where the review of this clear stands, on exactly the facts that decide it now: its
+        live draft, else its latest rejection, else None."""
         facts = deciding_facts(finding, blockers)
         if facts is None:
             return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM drafts WHERE project = ? AND alert_id = ? AND digest = ? "
-                "AND status = ?",
-                (project, finding.id, facts.digest, Status.APPROVED),
+                "ORDER BY status = ?, decided_at DESC LIMIT 1",
+                (project, finding.id, facts.digest, Status.REJECTED),
             ).fetchone()
         return None if row is None else _draft(row)
 
@@ -214,8 +216,26 @@ class ApprovalStore:
     def _get(self, draft_id: str) -> Draft:
         row = self._conn.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
         if row is None:
-            raise ApprovalError(f"there is no draft {draft_id}")
+            raise UnknownDraftError(draft_id)
         return _draft(row)
+
+
+@contextmanager
+def open_store(path: Path) -> Iterator[ApprovalStore]:
+    """The store at `path`, closed afterwards; a file that cannot be used is an ApprovalError."""
+    try:
+        store = ApprovalStore(path)
+        try:
+            yield store
+        finally:
+            store.close()
+    except (sqlite3.Error, OSError) as exc:
+        raise ApprovalError(f"cannot read approvals in {path}: {exc}") from exc
+
+
+def with_status(reviews: Mapping[str, Draft], status: Status) -> dict[str, str]:
+    """Finding id -> draft id, for the reviews that stand at `status`."""
+    return {alert: draft.id for alert, draft in reviews.items() if draft.status is status}
 
 
 def _draft(row: sqlite3.Row) -> Draft:

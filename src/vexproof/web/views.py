@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from vexproof.approvals.store import Draft, Status, with_status
 from vexproof.domain import Finding, Hop, ServiceProfile, Verdict
 from vexproof.evaluate.markdown import summary_rows
 from vexproof.evaluate.score import (
@@ -18,7 +19,7 @@ from vexproof.evaluate.score import (
     load_observation,
     load_record,
 )
-from vexproof.report.context import ReportContext
+from vexproof.report.context import ReportContext, awaiting_approval
 from vexproof.report.priority import (
     Outcome,
     Ranked,
@@ -71,7 +72,7 @@ class ResultView:
     plans: list[Upgrade]
     outcomes: Outcomes
     evaluation: Evaluation | None
-    approvals: Mapping[str, str] = field(default_factory=dict)  # finding id -> approval id
+    reviews: Mapping[str, Draft] = field(default_factory=dict)  # by finding id, for clears
 
     @property
     def name(self) -> str:
@@ -91,8 +92,14 @@ class ResultView:
             generated_at=datetime.now(UTC).replace(microsecond=0),
             tooling=tooling,
             profile=self.profile,
-            approvals=self.approvals,
+            approvals=with_status(self.reviews, Status.APPROVED),
+            rejections=with_status(self.reviews, Status.REJECTED),
         )
+
+    @property
+    def awaiting(self) -> int:
+        """Clears nobody has decided yet."""
+        return awaiting_approval(self.context(""))
 
     @property
     def evaluation_rows(self) -> list[tuple[str, str]]:
