@@ -21,6 +21,8 @@ ALLOWED = {
     "symbols": {"domain", "errors", "llm", "prompts", "symbols"},
     # evidence combines static analysis with the model; static never depends on it
     "evidence": {"domain", "errors", "evidence", "llm", "prompts", "static"},
+    # approvals cover the facts that decide a clear; they never make one or call the model
+    "approvals": {"approvals", "domain", "errors", "evidence"},
     # reports read finished findings only: they cannot change a verdict or call the model
     "report": {"domain", "errors", "report"},
     # evaluation reads findings and an observation; it reuses how clears pick their modules

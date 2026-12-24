@@ -18,6 +18,7 @@ htmlcov/
 # Secrets and local state
 .env
 .vexproof-cache/
+.vexproof/
 .audit-requirements.txt
 
 # Eval workspaces (repos are cloned at run time, never committed)

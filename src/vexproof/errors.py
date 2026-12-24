@@ -15,3 +15,7 @@ class IngestError(VexproofError):
 
 class IntelError(VexproofError):
     """A vulnerability-intelligence source returned unusable data."""
+
+
+class ApprovalError(VexproofError):
+    """A VEX draft could not be proposed, read or decided."""

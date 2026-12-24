@@ -1,6 +1,6 @@
 # ADR 0017: The MCP surface is read and propose only; approval is human
 
-**Status:** proposed · **Date:** 2026-11-18 · See `docs/design.md`, "MCP server, Claude Code and
+**Status:** accepted (2026-12-24) · **Date:** 2026-11-18, amended 2026-12-24 (see "Amendments") · See `docs/design.md`, "MCP server, Claude Code and
 human approval"
 
 ## Context
@@ -21,6 +21,26 @@ boundary.
 - The export writes `not_affected` only for an alert whose approval record matches that hash.
   Every other clear is exported as `under_investigation`, pending review.
 - Reachable verdicts need no approval, since a false alarm is the safe direction.
+
+## Amendments (2026-12-24)
+Settled when Phase 3 started, before any of it was built:
+- **What is hashed** (`approvals/facts.py`): the advisory ID as well, since two advisories can
+  share a package, fix and modules. A module clear is hashed on the package and version, the
+  referenced fix commits, every module that decides it, and the check it passed. A package clear
+  has no deciding modules, so it is hashed on the package and version and its closure checks.
+- **Blockers void rather than vary.** No module clear can stand beside a closure blocker or a
+  change to compiled code, so a record that shows either has no hash and cannot be approved.
+- **An approval carries over to later commits** of the same project while the hash matches. Every
+  scan recomputes the clear, so a deciding module that starts loading removes it.
+- **A rejection is final for its draft**, and withdraws an approval. It is stored with its reason
+  on the reviewer's machine and can be exported; it is not written into the benchmark, whose
+  labels stay with the people who curate them.
+- **MCP scans do not call a model unless asked**, scan by scan and under a spending cap, so an
+  agent cannot spend money unprompted.
+- **`explain_evidence` returns verified evidence only** in `v0.4.0`. Summaries written by a model
+  come later, if at all.
+- **The install hook is not part of `v0.4.0`.** It is optional, and which repository it belongs in
+  is still open.
 
 ## Consequences
 The guarantee is that every `not_affected` statement vexproof emits traces to an approval record.

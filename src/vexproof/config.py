@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     )
 
     cache_dir: Path = Field(default=Path(".vexproof-cache"), alias="VEXPROOF_CACHE_DIR")
+    state_dir: Path = Field(
+        default=Path(".vexproof"),
+        alias="VEXPROOF_STATE_DIR",
+        description="Records that cannot be rebuilt, such as approvals; never safe to delete "
+        "like the cache",
+    )
     http_timeout_s: float = Field(default=20.0, gt=0, alias="VEXPROOF_HTTP_TIMEOUT_S")
     osv_url: str = Field(default="https://api.osv.dev", alias="VEXPROOF_OSV_URL")
     kev_url: str = Field(
@@ -81,6 +87,10 @@ class Settings(BaseSettings):
     price_output_per_m: float | None = Field(
         default=None, ge=0, alias="VEXPROOF_PRICE_OUTPUT_PER_M"
     )
+
+    @property
+    def approvals_path(self) -> Path:
+        return self.state_dir / "approvals.sqlite3"
 
     @property
     def user_agent(self) -> str:
