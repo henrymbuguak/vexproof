@@ -26,3 +26,7 @@ class UnknownDraftError(ApprovalError):
 
     def __init__(self, draft_id: str) -> None:
         super().__init__(f"there is no draft {draft_id}")
+
+
+class InvestigationError(VexproofError):
+    """An alert of a finished scan could not be investigated."""

@@ -22,7 +22,7 @@ from vexproof.evidence.apply import PATH_REVIEWED, apply_trace
 from vexproof.evidence.clear import MODULE_NOT_LOADED, clear_by_module
 from vexproof.evidence.paths import registry_edges
 from vexproof.evidence.trace import PROMPT_VERSION as TRACE_PROMPT
-from vexproof.evidence.trace import Tracer, TraceRecord
+from vexproof.evidence.trace import Learned, Tracer, TraceRecord
 from vexproof.ingest.deploy_installs import deploy_requirements
 from vexproof.ingest.direct import direct_dependency_names
 from vexproof.ingest.inventory import Inventory, merge, not_locked, resolve_roots
@@ -58,6 +58,7 @@ log = structlog.get_logger(__name__)
 
 # Stage names in order, as `scan(progress=...)` reports them; a stage with nothing to do is skipped.
 STAGES = ("ingest", "intel", "analyze", "select", "prove")
+MAX_PICKS = 3  # functions traced per alert
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +89,8 @@ class ScanResult:
     closure: ModuleClosure | None = None
     inventory: Inventory | None = None
     traces: tuple[TraceRecord, ...] = ()  # every trace loop the scan ran, in order
+    learned: Learned = field(default_factory=Learned)  # what those loops settled
+    code_digest: str | None = None  # the project's code as scanned (static.project)
     project: str | None = None  # stable identity approvals belong to (ingest.project)
 
 
@@ -324,9 +327,11 @@ def prove(
     trace: bool = True,
     reach: ModuleReach | None = None,
     traces: list[TraceRecord] | None = None,
+    learned: list[Learned] | None = None,
 ) -> tuple[Finding, ...]:
     """Clear alerts whose vulnerable module is never loaded; find call paths to verified picks.
-    Every trace loop's record is added to `traces`, when given."""
+    Every trace loop's record is added to `traces`, and what they settled to `learned`, when
+    given."""
     if reach is None:
         reach = module_closure(repo, packages, analyzers)
     cleared = tuple(clear_by_module(f, reach) for f in findings)
@@ -354,18 +359,9 @@ def prove(
             return finding
         if budget_note:
             return _note(finding, budget_note[0])
-        for symbol in evidence.vulnerable_symbols[:3]:
-            module = index.module_of(symbol)
-            if module is None or not reach.is_reached(module):
-                continue
-            try:
-                outcome = tracer.trace(symbol)
-            except BudgetExceededError as exc:
-                budget_note.append(f"call path search skipped: {exc}")
-                return _note(finding, budget_note[0])
-            finding = apply_trace(finding, symbol, outcome, label)
-            if outcome.path is not None:
-                break
+        finding, stopped = _trace_picks(finding, index, tracer, label)
+        if stopped:
+            budget_note.append(stopped)
         return finding
 
     # one at a time, in report order: a hop approved in one review is reused by later paths,
@@ -373,7 +369,65 @@ def prove(
     proved = tuple(one(f) for f in cleared)
     if traces is not None:
         traces.extend(tracer.records)
+    if learned is not None:
+        learned.append(tracer.learned)
     return proved
+
+
+def _trace_picks(
+    finding: Finding, index: CodeIndex, tracer: Tracer, label: str
+) -> tuple[Finding, str | None]:
+    """Trace the finding's picks until one has a path; with the note that ended it early, if the
+    run's token budget did."""
+    assert finding.evidence is not None  # noqa: S101 - checked by callers
+    for symbol in finding.evidence.vulnerable_symbols[:MAX_PICKS]:
+        module = index.module_of(symbol)
+        if module is None or not index.reach.is_reached(module):
+            continue
+        try:
+            outcome = tracer.trace(symbol)
+        except BudgetExceededError as exc:
+            note = f"call path search skipped: {exc}"
+            return _note(finding, note), note
+        finding = apply_trace(finding, symbol, outcome, label)
+        if outcome.path is not None:
+            break
+    return finding, None
+
+
+def can_investigate(finding: Finding) -> bool:
+    """An open alert with a function to trace, or changed functions to pick one from."""
+    evidence = finding.evidence
+    return (
+        finding.verdict is None
+        and evidence is not None
+        and (bool(evidence.vulnerable_symbols) or needs_selection(finding))
+    )
+
+
+def investigate(
+    finding: Finding, reach: ModuleReach, model: ModelStack, learned: Learned
+) -> tuple[Finding, tuple[TraceRecord, ...]]:
+    """Trace one open alert after its scan, picking its functions first if the scan did not.
+
+    It starts from a copy of what the scan's loops settled, and what it settles itself is
+    dropped, so neither the scan nor a replay of it changes. It can prove an alert reachable;
+    it never clears one, since a model's pick must not (ADR 0020).
+    """
+    if finding.evidence is not None and not finding.evidence.vulnerable_symbols:
+        [finding] = select_symbols([finding], model, workers=1)
+    if finding.evidence is None or not finding.evidence.vulnerable_symbols:
+        return finding, ()
+    index = CodeIndex(reach)
+    tracer = Tracer(
+        index, registry_edges(index), model.tracer, model.target_budget, learned=learned
+    )
+    for symbol in finding.evidence.vulnerable_symbols[:MAX_PICKS]:
+        module = index.module_of(symbol)
+        if module is None or not reach.is_reached(module):
+            finding = _note(finding, f"{symbol}: not in code the project loads, so not traced")
+    finding, _ = _trace_picks(finding, index, tracer, f"{model.trace_label} / {TRACE_PROMPT}")
+    return finding, tuple(tracer.records)
 
 
 def verdict_counts(findings: Sequence[Finding]) -> dict[str, int]:
@@ -443,13 +497,22 @@ def scan(
 
     closure: ModuleClosure | None = None
     traces: list[TraceRecord] = []
+    learned: list[Learned] = []
     if analyzers is not None and findings:
         tell("prove")
         started = time.perf_counter()
         reach = module_closure(repo, packages, analyzers, inventory.blockers)
         closure = ModuleClosure.of(reach)
         findings = prove(
-            repo, packages, findings, analyzers, model, trace=trace, reach=reach, traces=traces
+            repo,
+            packages,
+            findings,
+            analyzers,
+            model,
+            trace=trace,
+            reach=reach,
+            traces=traces,
+            learned=learned,
         )
         timings["prove"] = time.perf_counter() - started
         log.info("prove_done", **verdict_counts(findings))
@@ -463,4 +526,5 @@ def scan(
         closure=closure,
         inventory=inventory,
         traces=tuple(traces),
+        learned=learned[0] if learned else Learned(),
     )

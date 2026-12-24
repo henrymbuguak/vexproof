@@ -59,7 +59,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
 | 1: Public benchmark | **Complete** (9 December). [py-reachability-bench `v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0): 42 pinned projects (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and 357 advisory labels on three tuning projects, each confirmed by a second method. `vexproof bench` scores clears against both the runs and the labels |
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
-| 3: MCP server and Claude Code integration | In progress: human approval of clears ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)) and a [read-only MCP server](#8-use-it-from-claude-code-optional) are in; proposing clears from Claude Code is next |
+| 3: MCP server and Claude Code integration | In progress: human approval of clears ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)) and the [MCP server](#8-use-it-from-claude-code-optional) are in; the Claude Code plugin is next |
 | 4: Prompt-injection test suite | Planned |
 | 5: Release | Planned |
 
@@ -473,10 +473,17 @@ vexproof and explain the most urgent alerts".
 | `scan_status` | Reports progress, then counts by verdict |
 | `list_alerts` | Lists alerts, most urgent first, by verdict, package or severity |
 | `get_alert`, `explain_evidence` | Show one alert, and why it has its verdict |
+| `investigate_alert` | Asks a model to look for a call path to one open alert. This costs money |
+| `propose_vex` | Drafts a clear for you to approve or reject |
+
+The `triage-backlog` prompt walks Claude through all of it: scan, read, investigate if you allow
+it, propose. In Claude Code, type `/` and look for it under vexproof.
 
 - A scan uses no model unless you ask for one, so it can clear alerts but not prove any
-  reachable. `VEXPROOF_MCP_MAX_TOKENS` (500,000 by default) caps what all the model scans of one
-  session can spend together. Calls already under way when it is reached still finish.
+  reachable. `VEXPROOF_MCP_MAX_TOKENS` (500,000 by default) caps what the model scans and
+  investigations of one session can spend together. Calls already under way when it is reached
+  still finish.
+- An investigation never changes the scan's own verdict or its exports.
 - No tool approves a clear. You do that yourself, in your own terminal or on the web app's
   Reviews page.
 - The web app opens the same scans, at `/scans/<scan id>`.
