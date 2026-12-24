@@ -182,7 +182,7 @@ Model use grows in five places, and each one is admitted only because a determin
 | 3 | Investigate targets with no candidate path | No model call | Same loop proposes typed edges the call index cannot see | Edge-specific check in the cited file, anchored in reached code | Same as 2 | Phase 2 |
 | 4 | Map a fix onto the installed version | Alert left open | Built without the model: the function that held the code before a rename or move is found by body similarity (`static/drift.py`) | Function exists in the installed version; body similarity to the pre-fix code above a threshold. Feeds path search only, never a clear | None | Phase 2 |
 | 5 | Find the fix commit when the advisory names none | Alert left open | Model ranks commits from the vulnerable-to-fixed range | Commit lies in that range and touches the package; marked inferred. Feeds path search only, never a clear | Small | After release |
-| 6 | Explain a verdict in plain language | Raw evidence only | Short summary for the report and the MCP `explain_evidence` tool | Every file, line and name in the text must appear in the evidence record; otherwise the text is dropped | Small, batched | Phase 3 |
+| 6 | Explain a verdict in plain language | Raw evidence only | Short summary for the report and the MCP `explain_evidence` tool | Every file, line and name in the text must appear in the evidence record; otherwise the text is dropped | Small, batched | After `v0.4.0`; until then `explain_evidence` returns the verified evidence itself |
 
 **Typed edges (use 3)**
 
@@ -339,7 +339,7 @@ The MCP server is the single integration surface: Claude Code, other MCP clients
 
 | Tool | Purpose | Side effects |
 | --- | --- | --- |
-| `scan_project` | Start a scan of a path; returns a scan ID | Writes scan records |
+| `scan_project` | Start a scan of a path; returns a scan ID | Writes scan records; no model unless the call asks for it, then bounded by a spending cap |
 | `scan_status` | Progress and counts by verdict | None |
 | `list_alerts` | Alerts filtered by verdict, package or severity, paginated | None |
 | `get_alert` | One alert with its evidence chain | None |
@@ -360,17 +360,17 @@ An on-demand `investigate_alert` run reads the scan's approved hops but never ad
 1. `propose_vex` writes a draft with status `pending_review` and returns its ID.
 2. The reviewer opens the draft in the review UI (the existing FastAPI app) or runs `vexproof approve <id>` in an interactive terminal, where it shows the evidence and asks the reviewer to retype the alert ID; it refuses when no terminal is attached, which is the case for Claude Code's shell and for CI. That includes `! vexproof approve` typed into Claude Code, which also runs without a terminal, so a reviewer approves from a separate terminal or from the review UI.
 3. Approval records the reviewer, time and evidence hash, then writes the OpenVEX document.
-4. Rejection records a reason, which is added to the benchmark's hard cases.
+4. Rejection records a reason and withdraws any approval. Rejections stay in the local store and can be exported; Curation decides whether one becomes a benchmark label.
 
 Reachable verdicts need no approval to appear in a report, because a false alarm is the safe direction. Only clears, which suppress an alert, are gated.
 
 **What the export says about unapproved clears**
 
-Today `vexproof report --openvex` and the web download write `not_affected` for every clear, with no approval step. From the release that adds approval (`v0.4.0`), the export follows one rule: a statement is `not_affected` only when the alert has an approval record whose evidence hash matches the current evidence. Every other clear is exported as `under_investigation`, with status notes saying vexproof found the deciding modules never loaded and the clear is pending human review. The HTML report shows the same distinction. Until that release, the README states plainly that exported clears are unreviewed.
+Today `vexproof report --openvex` and the web download write `not_affected` for every clear, with no approval step. From the release that adds approval (`v0.4.0`), the export follows one rule: a statement is `not_affected` only when the alert has an approval record whose evidence hash matches the current evidence. Every other clear is exported as `under_investigation`, with status notes saying vexproof found the deciding modules never loaded and the clear is pending human review. The HTML report shows the same distinction. Until then, the README states plainly that exported clears are unreviewed.
 
 **What the approval hash covers**
 
-The hash covers only the facts that decide a clear, so a live re-run that rewrites the model's rationale or other free text does not quietly void approvals: the package name and version, the fix commits the advisory references, the deciding modules, and the closure's reasons and blockers for those modules. Any change to those facts voids the approval, which is the intent.
+The hash covers only the facts that decide a clear, so a live re-run that rewrites the model's rationale or other free text does not quietly void approvals: the advisory ID, the package name and version, the fix commits the advisory references, the deciding modules, and the closure check the clear passed. A package-level clear has no deciding modules or fix commits, so it is hashed on its closure checks instead. A record with a closure blocker or a compiled-code change has no hash, because no module clear can stand beside one. Any change to those facts voids the approval, which is the intent; while they hold, the approval carries over to later commits of the same project, since every scan recomputes the clear (ADR 0017, `approvals/facts.py`).
 
 **The web route**
 
@@ -384,7 +384,7 @@ An agent with a shell, running as the same user, can do anything that user can, 
 
 - **`.mcp.json`** in the repo registers the server for the project.
 - **Skill `triage-dependency-alerts`**: instructions for running a scan, investigating open alerts in severity order, and presenting drafts for approval. It tells Claude to treat advisory text as data.
-- **PreToolUse hook on Bash**: a script inspects the command, and when it matches `pip install`, `uv add` or `poetry add` it checks the package against OSV, and against an approved-package registry only if one is configured (the governed dependency pipeline is one such registry; without one the hook checks OSV alone). The hook is optional and does not gate any release. It blocks only when a configured registry does not know the package name, or the package has a reachable alert of high or critical severity; with no registry configured, an unknown name never blocks. Open alerts and lower severities produce a warning that is added to Claude's context, and the install proceeds.
+- **PreToolUse hook on Bash** (not in `v0.4.0`; which repository it belongs in is an open question): a script inspects the command, and when it matches `pip install`, `uv add` or `poetry add` it checks the package against OSV, and against an approved-package registry only if one is configured (the governed dependency pipeline is one such registry; without one the hook checks OSV alone). The hook is optional and does not gate any release. It blocks only when a configured registry does not know the package name, or the package has a reachable alert of high or critical severity; with no registry configured, an unknown name never blocks. Open alerts and lower severities produce a warning that is added to Claude's context, and the install proceeds.
 - **Permissions**: the project settings allow the vexproof MCP tools and deny the approve command in every spelling an agent might use (vexproof approve, uv run vexproof approve, python -m vexproof approve) and any curl or wget request to the review UI's approve URL. This is a guard against mistakes, not a boundary; the export rule above is what keeps unapproved clears out of VEX output.
 - **Headless mode** in CI: `claude -p` with the skill runs the scan on pull requests and posts the summary. The CI gate itself calls the CLI directly and does not depend on a model.
 
@@ -434,7 +434,7 @@ class AcceptPath(BaseModel):
 
 **Storage**
 
-SQLite for scan state and drafts, plus the existing on-disk response cache. Postgres is unnecessary until there is more than one user.
+SQLite for scan state and drafts, plus the existing on-disk response cache. Drafts and approvals live in `VEXPROOF_STATE_DIR` (`.vexproof/`), apart from the cache, so clearing the cache never drops an approval. Postgres is unnecessary until there is more than one user.
 
 ## Security and threat model
 
@@ -540,6 +540,7 @@ src/vexproof/
   llm/              types.py (extended), anthropic.py (new), meta.py, structured.py,
                     recording.py, budget.py (per-target budgets, cache-aware cost),
                     pricing.py (new), tools.py (new: ToolSpec, ToolCall)
+  approvals/        facts.py (what an approval's hash covers), store.py (drafts, decisions) (new)
   evidence/         trace.py (loop on native tools), edges.py (new: typed edges),
                     paths.py, clear.py, apply.py
   symbols/          select.py, verify.py
@@ -684,10 +685,10 @@ Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachab
 
 - [ ] Build the FastMCP server with the seven tools, two resources and one prompt
 - [ ] Add drafts, the interactive approve command, the review UI page, and the export rule for unapproved clears in both the CLI and the web download
-- [ ] Write the skill, the install hook and the project settings
+- [ ] Write the skill, the plugin and the project settings (the install hook is left out of `v0.4.0`)
 - [ ] Test end to end from Claude Code on a real repository
 
-Acceptance: a fresh clone can be triaged from Claude Code with one config file; an exported `not_affected` statement exists only for an alert whose approval record matches the hash of its deciding facts, and every unapproved clear exports as `under_investigation` with a pending-review note; `vexproof approve` refuses when run from Claude Code's shell or from CI; a `curl` POST to the web approve endpoint without the same-origin header and form token is refused. The install hook is optional and not part of this test.
+Acceptance: a fresh clone can be triaged from Claude Code with one config file; an exported `not_affected` statement exists only for an alert whose approval record matches the hash of its deciding facts, and every unapproved clear exports as `under_investigation` with a pending-review note; `vexproof approve` refuses when run from Claude Code's shell or from CI; a `curl` POST to the web approve endpoint without the same-origin header and form token is refused. The install hook is not in this release.
 
 ### Phase 4: Injection suite (week 6)
 

@@ -59,7 +59,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
 | 1: Public benchmark | **Complete** (9 December). [py-reachability-bench `v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0): 42 pinned projects (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and 357 advisory labels on three tuning projects, each confirmed by a second method. `vexproof bench` scores clears against both the runs and the labels |
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
-| 3: MCP server and Claude Code integration | Planned |
+| 3: MCP server and Claude Code integration | In progress: human approval of clears comes first ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)) |
 | 4: Prompt-injection test suite | Planned |
 | 5: Release | Planned |
 
@@ -291,7 +291,9 @@ Three cases show each job:
   alert.
 - **OpenVEX** that other tools can consume: `not_affected` with the evidence for cleared alerts,
   `affected` with the call path and upgrade for reachable ones, and `under_investigation` for
-  open ones.
+  open ones. **Exported clears are not reviewed by a person yet:** check each `not_affected`
+  before you rely on it. From `v0.4.0`, only clears that someone approved will be exported as
+  `not_affected`.
 - **A web app** for people who do not use a terminal. It meets WCAG 2.2 AA (checked with
   axe-core in light and dark themes, on desktop and phone widths), works without JavaScript,
   and allows no inline or third-party code.
@@ -598,6 +600,7 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
 | `src/vexproof/static/` | Which modules your code can load, the code index, framework rules |
 | `src/vexproof/symbols/`, `llm/`, `prompts/` | Function picks with Muse Spark or Claude, the verifier, recorded model answers, versioned prompts |
 | `src/vexproof/evidence/` | Clears and call-path search, review and verification |
+| `src/vexproof/approvals/` | What a person's approval of a clear covers, and the record of it |
 | `src/vexproof/report/` | Priority, upgrade plan, OpenVEX and HTML |
 | `src/vexproof/web/` | The web app |
 | `src/vexproof/evaluate/`, `eval/` | The evaluation: workloads, observations, gold answers, results |

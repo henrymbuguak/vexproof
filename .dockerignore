@@ -3,6 +3,7 @@
 .git
 .venv
 .vexproof-cache
+.vexproof
 .mypy_cache
 .pytest_cache
 .ruff_cache

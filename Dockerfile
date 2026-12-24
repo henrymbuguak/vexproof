@@ -61,6 +61,7 @@ USER vexproof
 # A model server your .env puts at localhost (Ollama) is on the host computer, not in here.
 ENV PATH="/app/.venv/bin:${PATH}" \
     VEXPROOF_CACHE_DIR=/data \
+    VEXPROOF_STATE_DIR=/data/state \
     VEXPROOF_LOCALHOST_ALIAS=host.docker.internal
 VOLUME ["/data"]
 EXPOSE 8000
