@@ -47,7 +47,8 @@ Settled when Phase 3 started, before any of it was built:
   on the reviewer's machine and can be exported; it is not written into the benchmark, whose
   labels stay with the people who curate them.
 - **MCP scans do not call a model unless asked**, scan by scan and under a spending cap, so an
-  agent cannot spend money unprompted.
+  agent cannot spend money unprompted. The cap covers all the scans of one server process
+  together, because a cap per scan would not limit an agent that keeps asking.
 - **`explain_evidence` returns verified evidence only** in `v0.4.0`. Summaries written by a model
   come later, if at all.
 - **The install hook is not part of `v0.4.0`.** It is optional, and which repository it belongs in

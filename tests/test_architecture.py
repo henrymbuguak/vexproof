@@ -27,6 +27,8 @@ ALLOWED = {
     "report": {"domain", "errors", "report"},
     # evaluation reads findings and an observation; it reuses how clears pick their modules
     "evaluate": {"domain", "errors", "evaluate", "evidence", "symbols"},
+    # MCP clients read scans through the service; approvals are out of reach (see below)
+    "mcp_server": {"config", "domain", "errors", "jobs", "mcp_server", "report", "service"},
     # the web app runs scans only through the service, like the command line
     # and reads and decides VEX drafts
     "web": {
@@ -35,12 +37,21 @@ ALLOWED = {
         "domain",
         "errors",
         "evaluate",
+        "jobs",
         "report",
         "service",
         "symbols",
         "web",
     },
 }
+
+
+def test_the_mcp_server_cannot_decide_a_draft() -> None:
+    """ADR 0017: it may read where a review stands, through the service, and nothing more."""
+    for module in (SRC / "mcp_server").rglob("*.py"):
+        source = module.read_text(encoding="utf-8")
+        for call in ("ApprovalStore", "open_store", ".approve(", ".reject("):
+            assert call not in source, f"{module.name} uses {call}"
 
 
 def test_gitcmd_depends_only_on_errors() -> None:

@@ -16,9 +16,9 @@ from tests.report_fixtures import HOSTILE, SOURCE, finding, mixed
 from vexproof.approvals.store import ApprovalStore
 from vexproof.config import Settings
 from vexproof.domain import Finding, Verdict
+from vexproof.jobs import Job
 from vexproof.report.openvex import problems
 from vexproof.web.app import WebConfig, create_app
-from vexproof.web.jobs import Job
 
 REPO = "https://github.com/acme/shop"
 COMMIT = "1aa90f67f4559a36d8049d8a2d3fe622791ee95c"

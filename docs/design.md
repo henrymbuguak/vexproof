@@ -339,7 +339,7 @@ The MCP server is the single integration surface: Claude Code, other MCP clients
 
 | Tool | Purpose | Side effects |
 | --- | --- | --- |
-| `scan_project` | Start a scan of a path; returns a scan ID | Writes scan records; no model unless the call asks for it, then bounded by a spending cap |
+| `scan_project` | Start a scan of a path; returns a scan ID | Writes scan records; no model unless the call asks for it, then bounded by a spending cap over the server's lifetime (`VEXPROOF_MCP_MAX_TOKENS`) |
 | `scan_status` | Progress and counts by verdict | None |
 | `list_alerts` | Alerts filtered by verdict, package or severity, paginated | None |
 | `get_alert` | One alert with its evidence chain | None |
@@ -347,11 +347,13 @@ The MCP server is the single integration surface: Claude Code, other MCP clients
 | `investigate_alert` | Run the trace loop on demand for an open alert's targets | Model spend, bounded by budget |
 | `propose_vex` | Create a draft VEX statement for an alert | Draft only |
 
-Resources expose read-only evidence: `vexproof://scan/{id}/report` and `vexproof://alert/{id}/evidence`. A prompt template, `triage-backlog`, walks a client through scan, list, investigate, propose.
+Resources expose read-only evidence: `vexproof://scan/{id}/report` and `vexproof://scan/{id}/alert/{id}/evidence` (an alert ID repeats between scans, so it is read within one). A prompt template, `triage-backlog`, walks a client through scan, list, investigate, propose.
 
 An on-demand `investigate_alert` run reads the scan's approved hops but never adds to them, and its requests are recorded apart from the scan's. The scan's fixed order, and every replay of it, are therefore unaffected by what anyone investigates later.
 
 - Transport: stdio for local use with Claude Code. Streamable HTTP is out of MVP scope because it needs authentication.
+- Third-party prose is returned only under `advisory_text`, stripped of control and invisible characters and cut to a length; the server's instructions say to treat it as data.
+- Finished scans are kept on disk by ID, in the folder the web app uses, so a scan made from either opens in both.
 - Tool results are compact and paginated, with IDs the client can pass back. Large evidence is fetched through resources, not inlined.
 - There is no approve tool on the MCP server. That alone does not put approval out of reach: Claude Code has a shell, so it could run the approve command or write a VEX file directly. The approval flow below is built for that.
 
@@ -547,7 +549,8 @@ src/vexproof/
   static/           shortlist.py, drift.py (new: version-drift mapping, run by the shortlist)
   sources/          git.py, fixfind.py (new: fix-commit discovery)
   prompts/          versioned prompt files, plus frameworks/ (django.md, flask.md, fastapi.md)
-  mcp_server/       server.py, resources.py (new)
+  mcp_server/       server.py, views.py (what each tool returns), spend.py (new)
+  jobs.py           scans run one at a time and kept by ID, for the web app and MCP (new)
   web/              existing app, plus drafts and approval
   evaluate/         score.py, markdown.py, plus bench.py and injection/ (new)
   cli.py            existing commands, plus investigate, approve, trace, bench
@@ -683,7 +686,8 @@ Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachab
 
 ### Phase 3: MCP server and Claude Code (week 5)
 
-- [ ] Build the FastMCP server with the seven tools, two resources and one prompt
+- [x] Build the FastMCP server with the five scan and read tools and two resources (`mcp_server/`)
+- [ ] Add `propose_vex`, `investigate_alert` and the `triage-backlog` prompt
 - [x] Add drafts, the interactive approve command, the review UI page, and the export rule for unapproved clears in both the CLI and the web download (`approvals/`, `web/drafts.py`; #108 to #110 and the review UI)
 - [ ] Write the skill, the plugin and the project settings (the install hook is left out of `v0.4.0`)
 - [ ] Test end to end from Claude Code on a real repository

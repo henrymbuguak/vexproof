@@ -45,6 +45,7 @@ def run_git(
             cmd,
             cwd=cwd,
             env=env,
+            stdin=subprocess.DEVNULL,  # never ours: over MCP it carries the protocol
             capture_output=True,
             text=True,
             timeout=timeout_s,

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from vexproof.approvals.facts import DecidingFacts, deciding_facts
 from vexproof.approvals.store import Draft, open_store
 from vexproof.config import Settings
 from vexproof.domain import Finding, Verdict
@@ -274,6 +275,11 @@ def clear_reviews(
     with open_store(settings.approvals_path) as store:
         found = {f.id: store.review(project, f, blockers) for f in findings}
     return {alert: draft for alert, draft in found.items() if draft is not None}
+
+
+def clear_facts(document: Mapping[str, Any], finding: Finding) -> DecidingFacts | None:
+    """What decides this clear, or None when its record does not support one."""
+    return deciding_facts(finding, closure_blockers(document))
 
 
 def propose_clear(settings: Settings, document: Mapping[str, Any], finding: Finding) -> Draft:

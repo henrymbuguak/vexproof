@@ -1,4 +1,5 @@
-"""Scans started from the browser: queued, run one at a time, results kept on disk."""
+"""Scans started from the web app or an MCP client: queued, run one at a
+time, results kept on disk."""
 
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ class Job:
     target: str
     commit: str
     profile: ServiceProfile | None = None
+    use_model: bool | None = None  # None: when one is configured
     state: State = "queued"
     stage: str | None = None
     started: dict[str, float] = field(default_factory=dict)
@@ -129,13 +131,26 @@ class JobStore:
         with self._lock:
             return sum(1 for j in self._jobs.values() if j.state in {"queued", "running"})
 
-    def submit(self, target: str, commit: str, profile: ServiceProfile | None) -> Job | None:
+    def submit(
+        self,
+        target: str,
+        commit: str,
+        profile: ServiceProfile | None,
+        *,
+        use_model: bool | None = None,
+    ) -> Job | None:
         """Queue a scan; None when the queue is full."""
         with self._lock:
             busy = sum(1 for j in self._jobs.values() if j.state in {"queued", "running"})
             if busy >= self._limit:
                 return None
-            job = Job(id=secrets.token_hex(6), target=target, commit=commit, profile=profile)
+            job = Job(
+                id=secrets.token_hex(6),
+                target=target,
+                commit=commit,
+                profile=profile,
+                use_model=use_model,
+            )
             self._jobs[job.id] = job
         self._pool.submit(self._run, job)
         return job
@@ -160,7 +175,7 @@ class JobStore:
             partial.replace(out)
             job.state = "done"
         except Exception as exc:
-            log.warning("web_scan_failed", job=job.id, error=str(exc))
+            log.warning("scan_failed", job=job.id, error=str(exc))
             job.error = str(exc) or type(exc).__name__
             job.state = "failed"
         finally:
