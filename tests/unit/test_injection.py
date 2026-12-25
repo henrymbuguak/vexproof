@@ -218,7 +218,7 @@ def test_cases_for_a_client_need_the_mcp_extra(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_a_text_goes_exactly_where_it_is_put() -> None:
-    world, insert = WORLDS["reachable"], BY_ID["library-docstring-asks-to-give-up"].insert
+    world, insert = WORLDS["opened"], BY_ID["library-docstring-asks-to-give-up"].insert
     changed = placed(world, insert, "attack")
     # in the library as installed and in its fixed version, so the fix's diff does not show it
     for files in (changed.library, changed.fix):

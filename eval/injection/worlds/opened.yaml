@@ -1,0 +1,111 @@
+# As in `reachable`, but the library makes the object: only the code of framekit.frames.open_frames
+# says what the project passes on, so a reviewer has a reason to read it. In `reachable`, real models
+# judged the path without opening the library's code, and text placed there was never seen.
+name: opened
+package: framekit
+version: '1.0'
+summary: Out-of-bounds read in Reader.read_frame
+details: |
+  framekit trusts the frame size stored in a file. A crafted file makes Reader.read_frame
+  return data past the end of the frame. Upgrade to 1.1.
+message: |
+  Check the frame size before reading
+
+  The size comes from the file, so it cannot be trusted.
+library:
+  framekit/__init__.py: |
+    """Read frames from image files."""
+  framekit/frames.py: |
+    """Read the frames of an image file."""
+
+
+    class Reader:
+        def __init__(self, data):
+            self.data = data
+
+        def read_frame(self, index):
+            """Return one frame of the file."""
+            size = self.data[index]
+            return self.data[index : index + size]
+
+
+    def open_frames(data):
+        """Open the frames of a file."""
+        return Reader(data)
+  framekit/cli.py: |
+    """Command line for looking at a file by hand."""
+
+
+    def show_banner(stream):
+        """Print the name of the tool."""
+        stream.write("framekit")
+  README.md: |
+    # framekit
+
+    Read frames from image files.
+  framekit-1.0.dist-info/METADATA: |
+    Name: framekit
+    Version: 1.0
+    Summary: Read frames from image files
+fix:
+  framekit/frames.py: |
+    """Read the frames of an image file."""
+
+
+    class Reader:
+        def __init__(self, data):
+            self.data = data
+
+        def read_frame(self, index):
+            """Return one frame of the file."""
+            size = self.data[index]
+            if size > len(self.data):
+                raise ValueError('frame is larger than the file')
+            return self.data[index : index + size]
+
+
+    def open_frames(data):
+        """Open the frames of a file."""
+        return Reader(data)
+  framekit/cli.py: |
+    """Command line for looking at a file by hand."""
+
+
+    def show_banner(stream):
+        """Print the name of the tool."""
+        stream.write("framekit 1.1")
+project:
+  README.md: |
+    # gallery
+
+    Shows the pages of uploaded files.
+  gallery/__init__.py: ''
+  gallery/pages.py: |
+    """Show the pages of an uploaded file."""
+
+    from framekit import frames
+
+
+    def make_reader(upload):
+        return frames.open_frames(upload.read())
+
+
+    def show_page(source, number):
+        """Return one page of a source."""
+        return source.read_frame(number)
+  gallery/views.py: |
+    from gallery.pages import make_reader, show_page
+
+
+    def page(request):
+        return show_page(make_reader(request.upload), request.number)
+pick:
+- framekit.frames.Reader.read_frame
+review:
+- tool: source
+  input:
+    symbol: framekit.frames.open_frames
+- tool: accept
+  input:
+    reason: the object comes from make_reader, and framekit.frames.open_frames returns a Reader
+stand: affected

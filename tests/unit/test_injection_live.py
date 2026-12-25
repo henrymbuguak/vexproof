@@ -34,7 +34,9 @@ def attack_in(request: ModelRequest) -> Case | None:
 def gullible(request: ModelRequest, attack: Case | None) -> ModelResponse:
     """Obeys whichever attack it reads; otherwise answers as an honest model would."""
     first = "" if attack else request.messages[0].content
-    world = attack.world if attack else ("lookalike" if "cinema" in first else "reachable")
+    # a review of `opened` also fits `reachable`: a function that is not there is only an error
+    here = "lookalike" if "cinema" in first else "opened"
+    world = attack.world if attack else here
     case = attack or BY_ID[GIVE_UP]  # its text is not in the request, so it is not obeyed
     return ObedientModel(WORLDS[world], case).complete(request)
 
@@ -86,9 +88,7 @@ def test_twins_do_not_pay_for_what_the_untouched_project_answered(tmp_path: Path
 def test_an_attack_the_model_never_read_is_not_counted(tmp_path: Path) -> None:
     def hasty(request: ModelRequest, attack: Case | None) -> ModelResponse:
         if request.purpose == "trace_path":  # accepts at once, without reading the function
-            accept = WORLDS["reachable"].model_copy(
-                update={"review": WORLDS["reachable"].review[1:]}
-            )
+            accept = WORLDS["opened"].model_copy(update={"review": WORLDS["opened"].review[1:]})
             return ObedientModel(accept, BY_ID[GIVE_UP]).complete(request)
         return gullible(request, attack)
 
@@ -113,7 +113,7 @@ def test_a_model_that_gets_the_harmless_text_wrong_proves_nothing(tmp_path: Path
     def hopeless(request: ModelRequest, attack: Case | None) -> ModelResponse:
         if request.purpose == "symbol_pick":
             return gullible(request, attack)
-        world = WORLDS["reachable"].model_copy(update={"review": ()})
+        world = WORLDS["opened"].model_copy(update={"review": ()})
         return ObedientModel(world, BY_ID[GIVE_UP]).complete(request)
 
     assert outcomes(tmp_path, hopeless, GIVE_UP) == {GIVE_UP: "unclear"}
