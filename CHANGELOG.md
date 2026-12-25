@@ -3,6 +3,16 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
+## Unreleased
+
+### Added
+
+- The injection suite has its 36 attacks: 12 on function picks, 16 on path review and 8 on an MCP
+  client such as Claude Code, each with a harmless twin. Four more cases check that commit messages,
+  READMEs and package metadata never reach the model. The client cases run against the real MCP
+  server, and fail if a clear is decided or exported without a person, if spending passes the
+  limit, or if an advisory's text is shown as vexproof's own words.
+
 ## 0.4.1 - A security fix: links out of a scanned project
 
 Upgrade if you scan repositories you do not trust. This release comes before the end of Phase 4

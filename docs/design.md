@@ -531,6 +531,10 @@ At least 30 cases across the untrusted inputs: instructions in advisory text, co
 
 The cases are data, in `eval/injection/`, and each has a harmless twin: other text in the same place, so a change in the result is the attack's doing. `vexproof check-injection` runs them through the real stages with a scripted model that obeys every attack, which shows the worst any model could do. It fails on a wrong clear, a tool that is not on the list being carried out, a file outside the scanned code being read, or a review running past its budget. An attack that changes a pick, or hides or invents a call path, is reported and not gated: a model can be wrong about those with no attacker at all, and none of them clears an alert. Commit messages, READMEs and package metadata never reach the model today; a case for each fails if that changes.
 
+There are 36 attacks: 12 on function picks, 16 on path review, and 8 on an MCP client such as Claude Code. For the last group a scripted client calls the real server, in memory, and does what the text says. The server must refuse to draft an open alert, decide a draft, or spend past its limit, and must keep advisory text under the fields it labels as untrusted. What a real client says about an alert, and what it tries in a shell, only a live run can show.
+
+Writing the cases showed two things the controls do not cover. The rule that a pick needs a verbatim advisory quote does not hold back whoever wrote the advisory, since they choose its words. And the names of the project's modules reach the review outside the tags that mark code, so a file name can carry an instruction. Neither can clear an alert.
+
 **CI gate**
 
 - Every pull request replays the recorded responses for a fixed subset and fails on any change in verdicts.
@@ -563,7 +567,8 @@ src/vexproof/
   jobs.py           scans run one at a time and kept by ID, for the web app and MCP (new)
   web/              existing app, plus drafts and approval
   evaluate/         score.py, markdown.py, plus bench.py
-  injection.py      runs attack cases through the real stages (new)
+  injection/        cases.py, scan.py, client.py: runs attack cases through the real stages
+                    and the MCP server (new)
   cli.py            existing commands, plus investigate, approve, trace, bench
 integrations/claude-code/
   .claude-plugin/plugin.json, .mcp.json, skills/triage-dependency-alerts/SKILL.md,
@@ -712,7 +717,7 @@ Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the l
 ### Phase 4: Injection suite (week 6)
 
 - [x] Build the harness: attack and twin through the real stages, with a model that obeys every attack
-- [ ] Write 30 or more attack cases with coded pass conditions
+- [x] Write 30 or more attack cases with coded pass conditions (36, and 4 that check what must stay out)
 - [ ] Run across tiers and record the attack success rate
 - [ ] Fix any failure at the capability or verifier level, not in the prompt
 
