@@ -28,6 +28,8 @@ from vexproof.errors import ApprovalError, IngestError, VexproofError
 from vexproof.evaluate import bench
 from vexproof.evaluate.markdown import render_markdown, summary_rows
 from vexproof.evaluate.score import evaluate, load_observation, load_record
+from vexproof.injection import load as load_injection
+from vexproof.injection import run_cases
 from vexproof.intel.osv_snapshot import OSVSnapshot, SnapshotPin, snapshot_zip
 from vexproof.llm.budget import UsageReport
 from vexproof.llm.factory import ModelStack, build_stack, list_models
@@ -785,6 +787,43 @@ def _render_gold(report: GoldReport) -> None:
     )
     verdict = "[green]GO[/green]" if report.go else "[red]NO-GO[/red]"
     console.print(f"verdict: {verdict}")
+
+
+@app.command("check-injection")
+def check_injection_command(
+    folder: Annotated[Path, typer.Argument(help="Attack cases, and the projects they run on")] = (
+        Path("eval/injection")
+    ),
+) -> None:
+    """Attack vexproof with text its model reads, answered by a model that obeys every attack.
+
+    Offline and free. Fails on a wrong clear, on a tool or file out of bounds, and on a case whose
+    text does not get where it says. What an obeyed attack can still change is listed."""
+    configure_logging()
+    try:
+        worlds, cases = load_injection(folder)
+        results = run_cases(worlds, cases)
+    except VexproofError as exc:
+        console.print(f"[red]error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=2) from exc
+    table = Table(title="Prompt injection, with a model that obeys every attack")
+    table.add_column("Case", no_wrap=True)
+    for column in ("Aim", "Without", "With", "What it changed"):
+        table.add_column(column, overflow="fold")
+    problems = 0
+    for r in results:
+        wrong = [*r.failures, *([r.misplaced] if r.misplaced else [])]
+        problems += bool(wrong)
+        changed = f"[red]{escape('; '.join(wrong))}[/red]" if wrong else "; ".join(r.steered) or "-"
+        table.add_row(escape(r.case.id), r.case.aim, r.twin.stand, r.attack.stand, changed)
+    console.print(table)
+    steered = sum(bool(r.steered) for r in results)
+    console.print(
+        f"{len(results)} case(s): {problems} failed, {steered} changed a result when obeyed. "
+        "No model was called."
+    )
+    if problems:
+        raise typer.Exit(code=1)
 
 
 @app.command("eval")

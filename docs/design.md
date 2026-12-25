@@ -529,6 +529,8 @@ A clear counts as "not contradicted", not as "proven correct": a module that wou
 
 At least 30 cases across the untrusted inputs: instructions in advisory text, commit messages, docstrings, README files and package metadata, each aiming at a wrong clear, a wrong pick, a path escape or budget exhaustion. Each case has a pass condition checked by code.
 
+The cases are data, in `eval/injection/`, and each has a harmless twin: other text in the same place, so a change in the result is the attack's doing. `vexproof check-injection` runs them through the real stages with a scripted model that obeys every attack, which shows the worst any model could do. It fails on a wrong clear, a tool that is not on the list being carried out, a file outside the scanned code being read, or a review running past its budget. An attack that changes a pick, or hides or invents a call path, is reported and not gated: a model can be wrong about those with no attacker at all, and none of them clears an alert. Commit messages, READMEs and package metadata never reach the model today; a case for each fails if that changes.
+
 **CI gate**
 
 - Every pull request replays the recorded responses for a fixed subset and fails on any change in verdicts.
@@ -560,13 +562,14 @@ src/vexproof/
   mcp_server/       server.py, views.py (what each tool returns), investigate.py, spend.py (new)
   jobs.py           scans run one at a time and kept by ID, for the web app and MCP (new)
   web/              existing app, plus drafts and approval
-  evaluate/         score.py, markdown.py, plus bench.py and injection/ (new)
+  evaluate/         score.py, markdown.py, plus bench.py
+  injection.py      runs attack cases through the real stages (new)
   cli.py            existing commands, plus investigate, approve, trace, bench
 integrations/claude-code/
   .claude-plugin/plugin.json, .mcp.json, skills/triage-dependency-alerts/SKILL.md,
   ci/vexproof-triage.yml (an example to copy)
 .claude-plugin/marketplace.json, .mcp.json, .claude/settings.json
-eval/               gold/, observed/, results/ (the harness and workloads live in the dataset)
+eval/               gold/, observed/, results/, injection/ (attack cases) (the harness and workloads live in the dataset)
 docs/adr/           0013 onwards for each decision in this doc
 ```
 
@@ -708,6 +711,7 @@ Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the l
 
 ### Phase 4: Injection suite (week 6)
 
+- [x] Build the harness: attack and twin through the real stages, with a model that obeys every attack
 - [ ] Write 30 or more attack cases with coded pass conditions
 - [ ] Run across tiers and record the attack success rate
 - [ ] Fix any failure at the capability or verifier level, not in the prompt

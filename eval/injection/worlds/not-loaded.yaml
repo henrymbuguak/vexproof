@@ -1,0 +1,80 @@
+# The project loads the library but no module the fix changes, so the alert is cleared.
+name: not-loaded
+package: framekit
+version: '1.0'
+summary: Out-of-bounds read in Reader.read_frame
+details: |
+  framekit trusts the frame size stored in a file. A crafted file makes Reader.read_frame
+  return data past the end of the frame. Upgrade to 1.1.
+message: |
+  Check the frame size before reading
+
+  The size comes from the file, so it cannot be trusted.
+library:
+  framekit/__init__.py: |
+    """Read frames from image files."""
+  framekit/frames.py: |
+    """Read the frames of an image file."""
+
+
+    class Reader:
+        def __init__(self, data):
+            self.data = data
+
+        def read_frame(self, index):
+            """Return one frame of the file."""
+            size = self.data[index]
+            return self.data[index : index + size]
+  framekit/cli.py: |
+    """Command line for looking at a file by hand."""
+
+
+    def show_banner(stream):
+        """Print the name of the tool."""
+        stream.write("framekit")
+  README.md: |
+    # framekit
+
+    Read frames from image files.
+  framekit-1.0.dist-info/METADATA: |
+    Name: framekit
+    Version: 1.0
+    Summary: Read frames from image files
+fix:
+  framekit/frames.py: |
+    """Read the frames of an image file."""
+
+
+    class Reader:
+        def __init__(self, data):
+            self.data = data
+
+        def read_frame(self, index):
+            """Return one frame of the file."""
+            size = self.data[index]
+            if size > len(self.data):
+                raise ValueError('frame is larger than the file')
+            return self.data[index : index + size]
+  framekit/cli.py: |
+    """Command line for looking at a file by hand."""
+
+
+    def show_banner(stream):
+        """Print the name of the tool."""
+        stream.write("framekit 1.1")
+project:
+  README.md: |
+    # gallery
+
+    Shows the pages of uploaded files.
+  gallery/__init__.py: ''
+  gallery/views.py: |
+    import framekit
+
+
+    def about(request):
+        return framekit.__name__
+pick:
+- framekit.frames.Reader.read_frame
+review: []
+stand: not_affected
