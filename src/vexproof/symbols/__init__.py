@@ -1,1 +1,1 @@
-"""Symbols stage: Muse Spark chooses the vulnerable function(s); a verifier checks every choice."""
+"""Symbols stage: a model chooses the vulnerable function(s); a verifier checks every choice."""

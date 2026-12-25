@@ -17,8 +17,8 @@ from vexproof.llm.route import PurposeRouter
 from vexproof.llm.structured import StructuredCaller
 from vexproof.llm.types import Effort, ModelError, Transport, is_local_endpoint
 
-# "responses" and "chat": OpenAI-compatible endpoints (Muse Spark, Ollama) through MetaTransport;
-# "anthropic": Claude's Messages API through ClaudeTransport.
+# "anthropic": Claude's Messages API through ClaudeTransport. "responses" and "chat":
+# OpenAI-compatible endpoints (Muse Spark, Ollama) through MetaTransport, for picks only.
 Api = Literal["responses", "chat", "anthropic"]
 
 
@@ -27,7 +27,8 @@ class ModelConfig:
     api_key: str | None
     base_url: str
     model: str
-    api: Api = "responses"
+    api: Api = "anthropic"
+    chosen: bool = True  # someone asked for a model in the settings; the default alone does not
     mode: Mode = "cache"
     max_tokens: int = 1_000_000
     recordings_dir: Path = Path(".vexproof-cache/model")
@@ -50,9 +51,19 @@ class ModelConfig:
 
     @property
     def ready(self) -> bool:
-        """Enough configuration to call (or replay) a model. Claude's SDK finds its own
-        credentials, so choosing the anthropic API is enough; a missing one fails at the call."""
-        return self.api == "anthropic" or bool(self.api_key) or self.local or self.mode == "replay"
+        """Whether a run may use a model without being told to. For Claude someone must have chosen
+        it: its SDK would find credentials set for another purpose, and spend on them. A missing
+        credential fails at the call."""
+        if self.mode == "replay":
+            return True
+        if self.api == "anthropic":
+            return self.chosen
+        return bool(self.api_key) or self.local
+
+    @property
+    def reviews(self) -> bool:
+        """Path review calls tools, which only the Claude transport can offer (ADR 0026)."""
+        return self.api == "anthropic"
 
 
 @dataclass
@@ -65,18 +76,19 @@ class ModelStack:
     investigate: bool = True
     trace_caller: StructuredCaller | None = None  # path review, when its model or effort differs
     trace_model: str = ""
+    reviews: bool = True  # off: this model picks functions, and no path is reviewed
 
     @property
     def label(self) -> str:
         return self.caller.model
 
     @property
-    def tracer(self) -> StructuredCaller:
-        return self.trace_caller or self.caller
+    def tracer(self) -> StructuredCaller | None:
+        return (self.trace_caller or self.caller) if self.reviews else None
 
     @property
     def trace_label(self) -> str:
-        return self.trace_model or self.label
+        return (self.trace_model or self.label) if self.reviews else ""
 
 
 def build_stack(
@@ -86,15 +98,21 @@ def build_stack(
 ) -> ModelStack:
     """Budget -> router by purpose -> recording -> live transport, one per model. `live` and
     `live_trace` let tests inject scripted transports."""
-    if config.mode != "replay" and not config.ready and live is None:
-        raise ModelError("MODEL_API_KEY is not set; add it to .env or use --no-model")
+    if config.mode != "replay" and live is None:
+        if config.api != "anthropic" and not (config.api_key or config.local):
+            raise ModelError("MODEL_API_KEY is not set; add it to .env or use --no-model")
+        if config.api == "anthropic" and not config.model.startswith("claude"):
+            raise ModelError(
+                f"{config.model} is not a Claude model; for another provider set "
+                "VEXPROOF_MODEL_API to `responses` or `chat`"
+            )
     recorder = RecordingTransport(
         live or _live(config, config.model), config.recordings_dir, config.mode, model=config.model
     )
     trace_model = config.trace_model or config.model
     trace_effort = config.trace_effort or config.effort
     routes: dict[str, Transport] = {}
-    if trace_model != config.model:
+    if config.reviews and trace_model != config.model:
         routes["trace_path"] = RecordingTransport(
             live_trace or _live(config, trace_model),
             config.recordings_dir,
@@ -114,6 +132,7 @@ def build_stack(
         investigate=config.investigate,
         trace_caller=StructuredCaller(budget, effort=trace_effort) if separate else None,
         trace_model=trace_model,
+        reviews=config.reviews,
     )
 
 

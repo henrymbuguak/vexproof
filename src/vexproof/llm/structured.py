@@ -128,7 +128,7 @@ class StructuredCaller:
         tools: Sequence[ToolSpec],
         max_output_tokens: int = 2000,
     ) -> ModelResponse:
-        """One turn of a tool-calling conversation (native on Claude, emulated elsewhere). The
+        """One turn of a tool-calling conversation. The
         history only grows, so the latest message ends a cacheable prefix: every earlier turn is
         read from the prompt cache."""
         request = ModelRequest(

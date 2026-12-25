@@ -316,6 +316,11 @@ def scan_command(
     _render(result, service_profile)
     if outcome.stack is not None:
         _render_usage(outcome.stack)
+        if trace and not outcome.stack.reviews:
+            console.print(
+                f"Path reviews were off: they need Claude, and {escape(outcome.stack.label)} "
+                "only picked functions. A path that needs a review stays open."
+            )
     document = payload(result, outcome.usage)
     if json_out:
         json_out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
@@ -716,6 +721,7 @@ def check_model_command(
     endpoint = "Claude API" if config.api == "anthropic" else config.base_url
     say(escape(f"endpoint: {endpoint} | model: {config.model} | api: {config.api}"))
     if config.api == "anthropic":
+        say(escape(f"path reviews: {config.trace_model or config.model}"))
         say("credentials: ANTHROPIC_API_KEY or an `ant auth login` profile, found by the SDK")
     elif config.local:
         say("local model server: no API key needed")
@@ -863,6 +869,8 @@ def _check_injection_live(
     settings = Settings()
     config = model_config(settings)
     config = replace(config, recordings_dir=settings.cache_dir / "model-injection")
+    if not config.reviews:
+        raise IngestError(f"these attacks need Claude; {config.model} cannot review call paths")
     chosen = injection_live.for_a_model(cases)
     if not chosen:
         raise IngestError("none of these cases is for vexproof's own model")

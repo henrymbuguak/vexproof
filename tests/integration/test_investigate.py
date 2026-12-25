@@ -78,13 +78,17 @@ class World:
 @pytest.fixture
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     settings = Settings.model_validate(
-        {"VEXPROOF_CACHE_DIR": tmp_path / "cache", "MODEL_API_KEY": "k"}
+        {
+            "VEXPROOF_CACHE_DIR": tmp_path / "cache",
+            "VEXPROOF_MODEL_API": "anthropic",
+            "VEXPROOF_MODEL": "claude-test",
+        }
     )
     project = write_project(tmp_path / "project")
     tree = make_tree(tmp_path / "sources", PILLOW, {**LIBRARY, "PIL/IcoPlugin.py": PLUGIN})
     analyzers = Analyzers(store=_Store({PILLOW: tree}), fetcher=None)  # type: ignore[arg-type]
     script: list[Reply] = [ACCEPT, GIVE_UP]
-    live = ScriptedTransport(script, model="muse-spark-1.1")
+    live = ScriptedTransport(script, model="claude-test")
 
     def stack(config: ModelConfig) -> ModelStack:
         return build_stack(config, live=live)
@@ -258,3 +262,14 @@ def test_one_run_per_alert_and_three_waiting(world: World) -> None:
     release.set()
     assert _wait(opened, "GHSA-2")["state"] == "done"
     assert started == [f"GHSA-{i}:pillow@9.0.0" for i in range(3)]
+
+
+def test_a_model_that_only_picks_cannot_investigate(world: World) -> None:
+    env = {
+        "VEXPROOF_CACHE_DIR": world.settings.cache_dir,
+        "MODEL_API_KEY": "k",
+        "VEXPROOF_MODEL": "muse-spark-1.1",
+        "VEXPROOF_MODEL_API": "chat",
+    }
+    unavailable = service.investigation_unavailable(Settings.model_validate(env))
+    assert unavailable == "an investigation needs Claude; muse-spark-1.1 can only pick functions"

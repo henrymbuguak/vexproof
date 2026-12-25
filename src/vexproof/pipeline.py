@@ -1,8 +1,8 @@
 """Orchestrates the stages. This is the only module where stages meet.
 
 Stages: ingest -> intel -> analyze (Level 0 import closure, fix-commit shortlists)
--> select (Muse Spark picks the vulnerable function; a verifier checks it)
--> prove (module-level clears; call paths found by search, reviewed by Muse Spark, verified).
+-> select (a model picks the vulnerable function; a verifier checks it)
+-> prove (module-level clears; call paths found by search, reviewed by Claude, verified).
 Reports (report/) and evaluation (evaluate/) read the result; they never change it.
 """
 
