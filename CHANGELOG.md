@@ -30,6 +30,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - `findings.json` records the hops and edges its call-path reviews settled, and a digest of the
   project's code, so one alert can be investigated later from where the scan ended.
 
+### Fixed
+
+- Two vexproof processes sharing a cache, such as the web app and the MCP server, no longer make a
+  scan fail with "Expecting value: line 1 column 1" when one reads a file the other is writing.
+
 ## 0.3.0 - Phases 1 and 2: a benchmark, the installed set, and a review loop on native tools
 
 Phase 1 built the benchmark vexproof is now measured on (py-reachability-bench `v0.1.0`, six

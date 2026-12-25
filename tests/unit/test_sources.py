@@ -15,7 +15,7 @@ from vexproof.intel.http import JsonHttp
 from vexproof.sources.archive import extract_sdist, extract_wheel
 from vexproof.sources.pypi import Artifact, PyPIClient, SourceError, choose_artifact
 from vexproof.sources.store import SourceStore
-from vexproof.sources.tree import SourceTree, build_tree, module_name
+from vexproof.sources.tree import SourceTree, build_tree, module_name, write_whole
 
 PYPI = "https://pypi.test"
 
@@ -236,6 +236,54 @@ def test_store_downloads_verifies_and_caches(tmp_path: Path, http: JsonHttp) -> 
     assert first == second
     assert first.modules == {"examplelib": "examplelib/__init__.py"}
     assert download.call_count == 1
+
+
+def test_a_cache_file_is_never_seen_half_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another vexproof process may read it at any moment."""
+    target = tmp_path / "cache.json"
+    target.write_text("old")
+    seen: list[tuple[str, str]] = []
+    replace = Path.replace
+
+    def watched(self: Path, to: Path) -> Path:
+        seen.append((target.read_text(), self.read_text()))
+        return replace(self, to)
+
+    monkeypatch.setattr(Path, "replace", watched)
+    write_whole(target, "new")
+    assert seen == [("old", "new")]  # complete before it takes the old one's place
+    assert target.read_text() == "new"
+
+    def full(self: Path, to: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "replace", full)
+    with pytest.raises(OSError, match="disk full"):
+        write_whole(target, "newer")
+    assert [p.name for p in tmp_path.iterdir()] == ["cache.json"]
+    assert target.read_text() == "new"
+
+
+def test_store_keeps_a_package_another_process_stored_first(tmp_path: Path, http: JsonHttp) -> None:
+    data = make_wheel(tmp_path / "w.whl", "examplelib", "1.0", {"examplelib/__init__.py": ""})
+    package = Package(name="examplelib", version="1.0")
+    with respx.mock as router, httpx.Client() as client:
+        _mock_release(router, "examplelib", "1.0", "examplelib-1.0-py3-none-any.whl", data)
+        pypi = PyPIClient(http, client, PYPI, 10_000_000)
+        ours, theirs = (SourceStore(tmp_path / "cache", pypi) for _ in range(2))
+        download = pypi.download
+
+        def slow(artifact: Artifact, dest: Path) -> Path:
+            pypi.download = download  # type: ignore[method-assign]
+            marker = theirs.get(package).root / "in-use"
+            marker.touch()
+            return download(artifact, dest)
+
+        pypi.download = slow  # type: ignore[method-assign]
+        tree = ours.get(package)
+    assert (tree.root / "in-use").is_file()  # not deleted under the process reading it
 
 
 def test_store_rejects_digest_mismatch_and_oversize(tmp_path: Path, http: JsonHttp) -> None:

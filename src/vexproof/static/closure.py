@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from vexproof.domain import Package
-from vexproof.sources.tree import SourceTree
+from vexproof.sources.tree import SourceTree, write_whole
 from vexproof.static.imports import ModuleImports, scan_source
 from vexproof.static.project import ProjectScan
 
@@ -60,9 +60,7 @@ def distribution_imports(tree: SourceTree) -> ModuleImports:
         )
         total.imports |= result.imports | result.dynamic_literals
         total.parsed = total.parsed and result.parsed
-    cache.write_text(
-        json.dumps({"imports": sorted(total.imports), "parsed": total.parsed}), encoding="utf-8"
-    )
+    write_whole(cache, json.dumps({"imports": sorted(total.imports), "parsed": total.parsed}))
     return total
 
 

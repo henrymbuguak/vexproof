@@ -669,7 +669,7 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
 | `integrations/claude-code/` | The Claude Code plugin: server, triage skill, CI example |
 | `src/vexproof/evaluate/`, `eval/` | The evaluation: workloads, observations, gold answers, results |
 | `docs/adr/`, `docs/design.md` | 25 architecture decision records; the upgrade design and plan |
-| `tests/` | 813 offline tests on synthetic fixtures |
+| `tests/` | 815 offline tests on synthetic fixtures |
 
 ## Development
 

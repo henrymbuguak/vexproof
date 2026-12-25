@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from vexproof.domain import Package
-from vexproof.sources.tree import SourceTree, module_name
+from vexproof.sources.tree import SourceTree, module_name, write_whole
 from vexproof.static.deploy import deploy_seeds
 from vexproof.static.frameworks import (
     COVERED_DYNAMIC_IMPORTS,
@@ -124,7 +124,7 @@ def _scan_tree(tree: SourceTree) -> dict[str, ModuleImports]:
         }
         for m, s in scans.items()
     }
-    cache.write_text(json.dumps(payload), encoding="utf-8")
+    write_whole(cache, json.dumps(payload))
     return scans
 
 
