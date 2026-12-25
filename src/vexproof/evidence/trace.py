@@ -321,9 +321,9 @@ class Tracer:
             return self._loop(target, None)
         if first.path.possible_hops == 0:
             return self._certain(first.path, stop="certain")
-        open_hops = _uncertain(first.path) - set(self._approved)
-        if not open_hops:
-            reasons = dict.fromkeys(self._approved[h] for h in _uncertain(first.path))
+        uncertain = _uncertain(first.path)
+        if all(h in self._approved for h in uncertain):
+            reasons = dict.fromkeys(self._approved[h] for h in uncertain)
             return TraceOutcome(
                 first.path,
                 True,
@@ -603,11 +603,11 @@ def _avoid(names: list[str], target: Scope, current: VerifiedPath | None) -> set
     return avoided
 
 
-def _uncertain(path: VerifiedPath) -> set[tuple[str, int, str]]:
-    """The path's uncertain hops as (caller, line where it calls, callee)."""
+def _uncertain(path: VerifiedPath) -> list[tuple[str, int, str]]:
+    """The path's uncertain hops as (caller, line where it calls, callee), in path order."""
     hops = path.hops
-    return {
+    return [
         (hops[i - 1].symbol, hops[i - 1].line, hops[i].symbol)
         for i in range(1, len(hops))
         if not hops[i].certain
-    }
+    ]
