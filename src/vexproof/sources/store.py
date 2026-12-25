@@ -46,6 +46,8 @@ class SourceStore:
                 extracted = extract(archive, staging)
                 tree = build_tree(package.name, package.version, artifact.kind, extracted)
                 tree.save()
+                if (root / MANIFEST).is_file():  # another vexproof process got here first
+                    return SourceTree.load(root)
                 if root.exists():
                     shutil.rmtree(root)
                 staging.replace(root)

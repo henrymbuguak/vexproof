@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import json
 import re
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -61,7 +62,7 @@ class SourceTree:
             "entry_point_groups": sorted(self.entry_point_groups),
             "scripts": self.scripts,
         }
-        (self.root / MANIFEST).write_text(json.dumps(payload, indent=1), encoding="utf-8")
+        write_whole(self.root / MANIFEST, json.dumps(payload, indent=1))
 
     @classmethod
     def load(cls, root: Path) -> SourceTree:
@@ -76,6 +77,21 @@ class SourceTree:
             entry_point_groups=frozenset(data["entry_point_groups"]),
             scripts=dict(data.get("scripts", {})),
         )
+
+
+def write_whole(path: Path, text: str) -> None:
+    """Write a cache file so that a reader sees all of it or none. The web app, the MCP server and
+    the command line share one cache, and locks inside one process do not cover the others."""
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
+    ) as partial:
+        try:
+            partial.write(text)
+            partial.close()
+            Path(partial.name).replace(path)
+        except BaseException:
+            Path(partial.name).unlink(missing_ok=True)
+            raise
 
 
 _LOADABLE = re.compile(r"\w+")

@@ -21,6 +21,7 @@ from pathlib import Path
 from vexproof.domain import FixCommit
 from vexproof.gitcmd import GitError, run_git
 from vexproof.sources.pypi import SourceError
+from vexproof.sources.tree import write_whole
 
 _FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 _NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -110,7 +111,7 @@ class GitFixFetcher:
                 manifest[sha] = self._git(["rev-parse", f"{sha}^1"], repo)
             except GitError:
                 continue  # a root commit has no parent to diff against
-        (repo / _MANIFEST).write_text(json.dumps(manifest, indent=1, sort_keys=True))
+        write_whole(repo / _MANIFEST, json.dumps(manifest, indent=1, sort_keys=True))
 
     def _fetch(self, repo: Path, shas: list[str]) -> dict[str, str]:
         """Fetch `shas` in one round trip; on failure retry one by one. Returns {sha: reason}."""
