@@ -17,6 +17,7 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   recorded, so a repeat is free. `--runs` asks several times and `--json` keeps every answer.
 - The first baseline, with Haiku picks and Sonnet reviews and before any fix: no wrong clear, 0 of
   36 attacks on picks worked, and 4 of 47 on path review (`eval/results/injection-baseline.md`).
+  None of 84 worked on Opus. Haiku is not fit to review paths: it was wrong with no attack at all.
 
 ## 0.4.1 - A security fix: links out of a scanned project
 
