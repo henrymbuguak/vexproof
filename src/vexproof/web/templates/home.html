@@ -7,7 +7,7 @@
     <div class="hero-text">
       <h1>Which of your dependency alerts can actually reach your code?</h1>
       <p class="lead">Scanners list every advisory for every package you install. vexproof reads your code and each advisory's fix, then settles each alert with evidence: a verified call path from your code to the vulnerable function, or proof that no module its fix changed ever loads.</p>
-      <p>Muse Spark proposes which function an advisory is about and judges uncertain steps. A verifier checks every step before anything is reported.</p>
+      <p>A model proposes which function an advisory is about and judges uncertain steps. A verifier checks every step before anything is reported.</p>
     </div>
     {% set example = demo.headline_path if demo else None %}
     {% if example %}
@@ -27,7 +27,7 @@
     <h2 id="scan-title">Scan a repository</h2>
     <p>Python projects on public GitHub. A pinned commit makes the result reproducible.</p>
     {% if model_label %}
-    <p class="note">Function picks and path reviews use <strong>{{ model_label }}</strong>.</p>
+    <p class="note">Function picks use <strong>{{ model_label }}</strong>{% if reviewer_label %}, path reviews <strong>{{ reviewer_label }}</strong>.{% else %}. Path reviews are off: they need Claude.{% endif %}</p>
     {% else %}
     <p class="note">No model is configured, so alerts can still be cleared by module but no vulnerable functions are picked. Set one up in <code>.env</code>.</p>
     {% endif %}

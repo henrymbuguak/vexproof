@@ -29,7 +29,7 @@ STAGE_LABELS = {
     "ingest": "List the dependencies",
     "intel": "Look up advisories, KEV and EPSS",
     "analyze": "Read the fixes and the installed code",
-    "select": "Muse Spark picks the vulnerable functions",
+    "select": "The model picks the vulnerable functions",
     "prove": "Clear or prove each alert",
 }
 # Runs a scan: (job, progress callback) -> findings.json document

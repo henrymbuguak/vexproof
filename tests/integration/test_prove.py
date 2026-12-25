@@ -54,6 +54,16 @@ def _setup(tmp_path: Path) -> tuple[Path, Analyzers]:
     return project, Analyzers(store=_Store({PILLOW: tree}), fetcher=None)  # type: ignore[arg-type]
 
 
+def _loose(tmp_path: Path) -> Analyzers:
+    """The library without the line that makes the path to GHSA-frame certain."""
+    library = {**LIBRARY, "PIL/IcoPlugin.py": LIBRARY["PIL/IcoPlugin.py"].replace(
+        'Image.register_open("ICO", IcoImageFile)\n', "")}  # fmt: skip
+    return Analyzers(
+        store=_Store({PILLOW: make_tree(tmp_path / "loose", PILLOW, library)}),  # type: ignore[arg-type]
+        fetcher=None,  # type: ignore[arg-type]
+    )
+
+
 # GHSA-save's target has no candidate path, so the model investigates it and gives up
 GIVE_UP = [tool_reply(("give_up", {"reason": "nothing in the project saves ICO files"}))]
 
@@ -116,13 +126,8 @@ def test_prove_without_model_or_tracing(tmp_path: Path) -> None:
 
 
 def test_budget_exhaustion_stops_tracing(tmp_path: Path) -> None:
-    project, analyzers = _setup(tmp_path)
-    library = {**LIBRARY, "PIL/IcoPlugin.py": LIBRARY["PIL/IcoPlugin.py"].replace(
-        'Image.register_open("ICO", IcoImageFile)\n', "")}  # fmt: skip
-    analyzers = Analyzers(
-        store=_Store({PILLOW: make_tree(tmp_path / "loose", PILLOW, library)}),  # type: ignore[arg-type]
-        fetcher=None,  # type: ignore[arg-type]
-    )
+    project, _ = _setup(tmp_path)
+    analyzers = _loose(tmp_path)
     stack, _ = scripted_stack(
         lambda _: {"action": "callers", "avoid": [], "through": [], "symbol": FRAME, "reason": ""},
         tmp_path / "model",
@@ -133,6 +138,19 @@ def test_budget_exhaustion_stops_tracing(tmp_path: Path) -> None:
     assert frame.verdict is None
     assert frame.evidence is not None
     assert "call path search skipped: token budget" in frame.evidence.notes[-1]
+
+
+def test_a_model_that_only_picks_leaves_an_uncertain_path_open(tmp_path: Path) -> None:
+    project, analyzers = _setup(tmp_path)
+    stack, live = scripted_stack([], tmp_path / "model", api="chat")
+    assert verdict_counts(prove(project, [PILLOW], FINDINGS, analyzers, stack))["path_certain"] == 1
+
+    result = prove(project, [PILLOW], FINDINGS, _loose(tmp_path), stack)
+    assert live.requests == []  # before ADR 0026 each review spent its 12 turns on nothing
+    frame = next(f for f in result if f.advisory.id == "GHSA-frame")
+    assert frame.verdict is None
+    assert frame.evidence is not None
+    assert "a model must review it before it counts" in frame.evidence.notes[-1]
 
 
 def test_cli_shows_verdicts_and_the_call_path(tmp_path: Path) -> None:

@@ -3,7 +3,6 @@ from __future__ import annotations
 import dataclasses
 import json
 from pathlib import Path
-from typing import Any
 
 import httpx2
 import openai
@@ -365,6 +364,7 @@ def _config(tmp_path: Path, **changes: object) -> ModelConfig:
         "api_key": None,
         "base_url": BASE,
         "model": "muse-spark-1.1",
+        "api": "responses",
         "recordings_dir": tmp_path,
     }
     values.update(changes)
@@ -577,7 +577,6 @@ _SEARCH = ToolSpec(
         "required": ["avoid"],
         "additionalProperties": False,
     },
-    frozenset({"search_again"}),
 )
 
 
@@ -599,44 +598,13 @@ def _tool_request() -> ModelRequest:
     )
 
 
-def _with_text(body: dict[str, Any], text: str, api: Api) -> dict[str, Any]:
-    body = json.loads(json.dumps(body))
-    if api == "chat":
-        body["choices"][0]["message"]["content"] = text
-    else:
-        body["output"][0]["content"][0]["text"] = text
-    return body
-
-
 @pytest.mark.parametrize("api", ["responses", "chat"])
-def test_meta_emulates_tool_calls_as_one_structured_answer(api: Api) -> None:
-    body = RESPONSES_BODY if api == "responses" else CHAT_BODY
-    reply = '{"reply": "search_again", "avoid": "x.y"}'
-    meta, seen = _meta(httpx2.Response(200, json=_with_text(body, reply, api)), api=api)
-    response = meta.complete(_tool_request())
-    assert response.stop_reason == "tool_use"
-    assert [(c.id, c.name, c.input) for c in response.tool_calls] == [
-        ("call-3", "search", {"avoid": ["x.y"]})
-    ]
-    sent = json.loads(seen[0].content)
-    if api == "responses":
-        system, turns, schema = sent["instructions"], sent["input"], sent["text"]["format"]
-    else:
-        system, turns = sent["messages"][0]["content"], sent["messages"][1:]
-        schema = sent["response_format"]["json_schema"]
-    assert "tools" not in sent
-    assert "- search: find a path" in system
-    assert schema["name"] == "ToolCall"
-    assert schema["schema"]["properties"]["tool"]["enum"] == ["search"]
-    assert turns[-1] == {"role": "user", "content": "[result of call-1]\nnone"}
-
-
-def test_meta_returns_a_reply_that_is_not_json_without_a_call() -> None:
-    body = _with_text(RESPONSES_BODY, "Let me think about it.", "responses")
-    meta, _ = _meta(httpx2.Response(200, json=body))
-    response = meta.complete(_tool_request())
-    assert response.tool_calls == ()
-    assert response.text == "Let me think about it."
+def test_meta_refuses_tools_instead_of_losing_the_calls(api: Api) -> None:
+    # Muse Spark answered tools described as text with calls of its own, which were lost
+    meta, seen = _meta(api=api)
+    with pytest.raises(ModelError, match="cannot call tools"):
+        meta.complete(_tool_request())
+    assert seen == []
 
 
 def test_meta_retries_transient_errors() -> None:
@@ -796,6 +764,7 @@ def test_path_review_can_run_on_its_own_model_and_effort(tmp_path: Path) -> None
 
     def run(s: ModelStack) -> None:
         s.caller.ask(Answer, purpose="symbol_pick", prompt_version="p.v1", system="s", user="u")
+        assert s.tracer is not None
         s.tracer.converse(
             purpose="trace_path",
             prompt_version="t.v1",
@@ -835,3 +804,44 @@ def test_trace_model_comes_from_settings() -> None:
     config = model_config(Settings.model_validate(env))
     assert (config.trace_model, config.trace_effort) == ("claude-sonnet-5-5", "high")
     assert model_config(Settings.model_validate({"VEXPROOF_TRACE_MODEL": ""})).trace_model is None
+
+
+def _settings(monkeypatch: pytest.MonkeyPatch, **env: str) -> ModelConfig:
+    """The model settings of someone who set only `env`."""
+    from vexproof.config import Settings
+    from vexproof.service import model_config
+
+    for name in ("VEXPROOF_MODEL", "VEXPROOF_MODEL_API", "VEXPROOF_TRACE_MODEL", "MODEL_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    return model_config(Settings(_env_file=None, **env))  # type: ignore[arg-type]
+
+
+def test_claude_is_the_default_but_never_used_unasked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ADR 0026. The SDK would find a key set for something else, so it must not be enough."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "set-for-another-tool")
+    bare = _settings(monkeypatch)
+    assert (bare.api, bare.model, bare.effort) == ("anthropic", "claude-haiku-5-5", "high")
+    assert (bare.trace_model, bare.trace_effort) == ("claude-sonnet-5-5", None)
+    assert not bare.ready
+    assert build_stack(bare).trace_label == "claude-sonnet-5-5"  # `--model` asks for it
+    assert _settings(monkeypatch, VEXPROOF_MODEL_API="anthropic").ready
+
+
+def test_a_named_model_reviews_too_unless_told_otherwise(monkeypatch: pytest.MonkeyPatch) -> None:
+    named = _settings(monkeypatch, VEXPROOF_MODEL="claude-opus-5-5")
+    assert (named.ready, named.trace_model, named.effort) == (True, None, None)
+    assert build_stack(named).trace_label == "claude-opus-5-5"
+
+
+def test_settings_from_before_the_change_say_what_to_do(monkeypatch: pytest.MonkeyPatch) -> None:
+    old = _settings(monkeypatch, VEXPROOF_MODEL="muse-spark-1.1", MODEL_API_KEY="k")
+    with pytest.raises(ModelError, match="VEXPROOF_MODEL_API to `responses` or `chat`"):
+        build_stack(old)
+
+
+def test_other_providers_pick_functions_and_review_nothing(tmp_path: Path) -> None:
+    config = _config(tmp_path, api="chat", trace_model="another", api_key="k")
+    stack = build_stack(config)
+    assert not stack.reviews
+    assert stack.tracer is None
+    assert (stack.label, stack.trace_label) == ("muse-spark-1.1", "")

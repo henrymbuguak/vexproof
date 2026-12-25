@@ -27,6 +27,7 @@ from vexproof.intel.osv_snapshot import OSVSnapshot
 from vexproof.llm.budget import TargetBudget
 from vexproof.llm.factory import Api, ModelConfig, ModelStack, build_stack
 from vexproof.llm.recording import Mode
+from vexproof.llm.types import Effort
 from vexproof.pipeline import (
     Analyzers,
     IntelConfig,
@@ -68,22 +69,32 @@ class ScanOutcome:
     usage: dict[str, object] | None
 
 
+_DEFAULT_REVIEWER = "claude-sonnet-5-5"
+_DEFAULT_EFFORT: Effort = "high"
+
+
 def model_config(
     settings: Settings, *, api: Api | None = None, mode: Mode | None = None
 ) -> ModelConfig:
     key = settings.model_api_key.get_secret_value() if settings.model_api_key else None
+    api = api or settings.model_api
+    # With no model named, the pair the benchmark was measured with. A named one also reviews
+    # paths, unless VEXPROOF_TRACE_MODEL says otherwise.
+    named = "model" in settings.model_fields_set
+    pair = api == "anthropic" and not named
     return ModelConfig(
         api_key=key or None,
         base_url=_through_alias(settings.model_base_url, settings.localhost_alias),
         model=settings.model,
-        api=api or settings.model_api,
+        api=api,
+        chosen=named or "model_api" in settings.model_fields_set,
         mode=mode or settings.model_mode,
         max_tokens=settings.model_max_tokens,
         recordings_dir=settings.cache_dir / "model",
         timeout_s=settings.model_timeout_s,
         workers=settings.model_workers,
-        effort=settings.model_effort,
-        trace_model=settings.trace_model or None,
+        effort=settings.model_effort or (_DEFAULT_EFFORT if pair else None),
+        trace_model=settings.trace_model or (_DEFAULT_REVIEWER if pair else None),
         trace_effort=settings.trace_effort,
         fallbacks=settings.model_fallbacks,
         price_input_per_m=settings.price_input_per_m,
@@ -260,8 +271,20 @@ def open_case(
     return InvestigationCase(finding, reach, Learned.from_json(document.get("traces") or {}))
 
 
+def investigation_unavailable(settings: Settings) -> str | None:
+    """Why no alert can be investigated with these settings, or None."""
+    config = model_config(settings)
+    if not config.ready:
+        return "no model is configured, and an investigation needs one"
+    if not config.reviews:
+        return f"an investigation needs Claude; {config.model} can only pick functions"
+    return None
+
+
 def run_investigation(settings: Settings, case: InvestigationCase) -> Investigation:
     """Its requests are recorded apart from the scans', so a replay of a scan never sees them."""
+    if unavailable := investigation_unavailable(settings):
+        raise InvestigationError(unavailable)
     config = model_config(settings)
     stack = build_stack(replace(config, recordings_dir=settings.cache_dir / "model-investigations"))
     finding, traces = investigate(case.finding, case.reach, stack, case.learned)

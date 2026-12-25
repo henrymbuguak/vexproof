@@ -30,6 +30,7 @@ from vexproof.report.priority import Ranked
 from vexproof.service import (
     ScanRequest,
     investigation_refused,
+    investigation_unavailable,
     model_config,
     payload,
     propose_clear,
@@ -287,8 +288,8 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
             if found is None or (again and found.state in {"done", "failed"}):
                 if refused := investigation_refused(finding):
                     raise VexproofError(refused)
-                if not model_config(settings).ready:
-                    raise VexproofError("no model is configured, and an investigation needs one")
+                if unavailable := investigation_unavailable(settings):
+                    raise VexproofError(unavailable)
                 if spend.used_up:
                     raise VexproofError(spend.reached())
                 found = investigations.start(scan.id, scan.document, finding)
