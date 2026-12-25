@@ -23,7 +23,7 @@ from vexproof.errors import VexproofError
 from vexproof.report.context import ReportContext
 from vexproof.report.openvex import openvex
 from vexproof.report.priority import Ranked, rank, severity, upgrade_plan
-from vexproof.service import Draft, clear_facts, clear_reviews
+from vexproof.service import Draft, clear_facts, clear_reviews, investigation_refused
 
 VerdictName = Literal["affected", "not_affected", "under_investigation"]
 SeverityName = Literal["low", "medium", "high", "critical"]
@@ -137,6 +137,8 @@ def row(scan: Scan, item: Ranked) -> dict[str, Any]:
     }
     if f.verdict is Verdict.NOT_AFFECTED:
         shown["review"] = scan.review(f)
+    elif f.verdict is None:
+        shown["can_investigate"] = investigation_refused(f) is None
     return shown
 
 
