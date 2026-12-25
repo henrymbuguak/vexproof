@@ -123,10 +123,13 @@ def default_runner(settings: Settings, spend: SpendLimit) -> Runner:
 
 
 def create_server(  # noqa: PLR0915 - one function holds the tools so they share state plainly
-    settings: Settings | None = None, runner: Runner | None = None, work: Work | None = None
+    settings: Settings | None = None,
+    runner: Runner | None = None,
+    work: Work | None = None,
+    spend: SpendLimit | None = None,
 ) -> FastMCP:
     settings = settings or Settings()
-    spend = SpendLimit(settings.mcp_max_tokens)
+    spend = spend or SpendLimit(settings.mcp_max_tokens)  # given by callers whose work shares it
     # the web app's folder: a scan made here opens there too, at /scans/<scan id>
     store = JobStore(settings.scans_dir, runner or default_runner(settings, spend))
     investigations = Investigations(store, work or default_work(settings, spend))
