@@ -7,6 +7,7 @@ import pytest
 from tests.codebase import LIBRARY, PILLOW, PROJECT, build, write_project
 from tests.trees import make_tree
 from vexproof.domain import Package
+from vexproof.static.codeindex import CodeIndex
 from vexproof.static.frameworks import (
     covered_module,
     django_rules,
@@ -180,6 +181,25 @@ def test_configuration_links_out_of_the_repository_or_to_nothing_are_skipped(
     (root / "real.yaml").write_text("backend: PIL.ImageMath\n")
     (root / "same.yaml").symlink_to(root / "real.yaml")
     assert [str(p) for p in config_files(root)] == ["real.yaml", "same.yaml"]
+
+
+def test_project_code_behind_a_link_out_of_the_repository_is_not_read(tmp_path: Path) -> None:
+    # its code would be shown to the model and quoted in reports; a link to nothing has none
+    (tmp_path / "keys.py").write_text("def key():\n    return 'private'\n")
+    root = write_project(tmp_path / "project", PROJECT)
+    (root / "shop/same.py").symlink_to(root / "shop/forms.py")
+    trees = {PILLOW: make_tree(tmp_path / "sources", PILLOW, LIBRARY)}
+    assert module_reachability(root, trees, {}).blockers == []  # a link that stays inside is read
+
+    (root / "shop/linked.py").symlink_to(tmp_path / "keys.py")
+    (root / "shop/broken.py").symlink_to(root / "common/missing.py")
+    reach = module_reachability(root, trees, {})
+    assert "shop.same" in reach.project_modules
+    assert not {"shop.linked", "shop.broken"} & set(reach.modules)
+    assert CodeIndex(reach).source("shop.linked.key") is None
+    # what they import is unknown, so nothing may be cleared on this closure
+    [blocker] = reach.blockers
+    assert "shop/broken.py, shop/linked.py" in blocker
 
 
 def test_a_library_that_discovers_modules_has_all_of_them_reached(tmp_path: Path) -> None:

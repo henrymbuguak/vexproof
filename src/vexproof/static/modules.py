@@ -49,6 +49,7 @@ from vexproof.static.project import (
     inside_file,
     is_test_path,
     python_files,
+    unread_note,
 )
 
 _CACHE = "vexproof-modules.v5.json"  # v5: relative and fromlist imports resolved; discovery
@@ -131,7 +132,11 @@ def _scan_tree(tree: SourceTree) -> dict[str, ModuleImports]:
 def _load(
     project_root: Path, trees: Mapping[Package, SourceTree], reach: ModuleReach
 ) -> tuple[dict[str, ModuleImports], list[str]]:
-    """Register every module (packages, then project code) and scan its imports."""
+    """Register every module (packages, then project code) and scan its imports.
+
+    A project file that is a link out of the repository, or to nothing, is not read: its code would
+    reach the model and the report. What it imports is then unknown, so it blocks clears.
+    """
     scans: dict[str, ModuleImports] = {}
     for tree in trees.values():
         for module, scan in _scan_tree(tree).items():
@@ -139,6 +144,7 @@ def _load(
             reach.modules[module] = ModuleSource(module, tree.root / rel, tree.dist, rel)
             scans[module] = scan
     computed: list[str] = []
+    unread: list[str] = []
     for prel in python_files(project_root):
         if is_test_path(prel):
             continue
@@ -146,6 +152,9 @@ def _load(
         if not name:
             continue
         path = project_root.joinpath(*prel.parts)
+        if not inside_file(path, project_root):
+            unread.append(str(prel))
+            continue
         scan = scan_source(
             path.read_text(encoding="utf-8", errors="replace"),
             name,
@@ -155,6 +164,8 @@ def _load(
         reach.project_modules.add(name)
         scans[name] = scan
         computed += [f"{prel}:{line}" for line in scan.dynamic_computed]
+    if unread:
+        reach.blockers.append(unread_note(unread))
     return scans, computed
 
 

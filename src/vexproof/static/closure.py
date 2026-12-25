@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from vexproof.domain import Package
 from vexproof.sources.tree import SourceTree, write_whole
 from vexproof.static.imports import ModuleImports, scan_source
-from vexproof.static.project import ProjectScan
+from vexproof.static.project import ProjectScan, unread_note
 
 _IMPORTS_CACHE = "vexproof-imports.v3.json"  # v3: follows the tree manifest
 STDLIB = frozenset(sys.stdlib_module_names) | {"__future__", "__main__"}
@@ -132,6 +132,8 @@ def reachability(
     if project.computed_dynamic_imports:
         shown = ", ".join(project.computed_dynamic_imports[:3])
         result.blockers.append(f"project code imports modules by computed name ({shown})")
+    if project.unread:
+        result.blockers.append(unread_note(project.unread))
     if failures and result.unresolved_imports:
         names = ", ".join(sorted(p.name for p in failures)[:5])
         result.blockers.append(

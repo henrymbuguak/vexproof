@@ -5,6 +5,20 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
+### Security
+
+- A scan no longer reads a project's Python file that is a link out of the project. Before, a hostile
+  repository could name a Python file on your machine this way, and its code could be shown to the
+  model and quoted in the results. Every version up to 0.4.0 is affected. Such a link now also
+  blocks clears, because what the file imports is unknown, and a link to nothing no longer stops
+  the scan. Found by the injection suite below.
+
+### Added
+
+- `vexproof check-injection` attacks vexproof with text its model reads, answered by a scripted model
+  that obeys every attack. It is offline and free, and fails on a wrong clear or on a tool or file
+  out of bounds. The first 13 cases are in `eval/injection/`.
+
 ### Changed
 
 - The example GitHub Actions workflow keeps the scan and the OpenVEX file as an artifact and shows

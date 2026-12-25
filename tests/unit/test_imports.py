@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from vexproof.static.closure import reachability
 from vexproof.static.imports import scan_source
 from vexproof.static.project import is_test_path, scan_project
 
@@ -235,3 +236,16 @@ def test_project_scan_skips_links_out_of_the_repository_or_to_nothing(tmp_path: 
     scan = scan_project(repo)
     assert scan.files == 2  # views.py and the link that stays inside
     assert "secret_module" not in scan.production.imports
+    assert scan.unread == ["shop/away.py", "shop/broken.py"]
+
+
+def test_a_skipped_link_blocks_clears_of_whole_packages(tmp_path: Path) -> None:
+    # the only import of a package may be in the file that was not read
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    (repo / "views.py").write_text("import json\n")
+    (repo / "tests/data.py").symlink_to(tmp_path / "missing.py")
+    assert reachability(scan_project(repo), {}, {}).blockers == []  # tests decide no clear
+    (repo / "away.py").symlink_to(tmp_path / "missing.py")
+    [blocker] = reachability(scan_project(repo), {}, {}).blockers
+    assert blocker.endswith("unknown: away.py")

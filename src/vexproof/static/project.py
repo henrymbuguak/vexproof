@@ -39,6 +39,9 @@ class ProjectScan:
     files: int = 0
     unparsed_files: list[str] = field(default_factory=list)
     computed_dynamic_imports: list[str] = field(default_factory=list)  # "path:line"
+    unread: list[str] = field(
+        default_factory=list
+    )  # production files that are links out, or broken
 
 
 def inside_file(path: Path, root: Path) -> bool:
@@ -52,6 +55,14 @@ def inside_file(path: Path, root: Path) -> bool:
     except OSError:
         return False
     return real.is_file() and real.is_relative_to(root.resolve())
+
+
+def unread_note(files: list[str]) -> str:
+    """Why nothing may be cleared when such links were skipped."""
+    return (
+        "project files are links out of the project or to nothing, so their imports are unknown: "
+        + ", ".join(files[:3])
+    )
 
 
 def python_files(root: Path) -> list[PurePosixPath]:
@@ -88,7 +99,11 @@ def scan_project(root: Path) -> ProjectScan:
     scan = ProjectScan()
     for rel in python_files(root):
         path = root.joinpath(*rel.parts)
-        if not inside_file(path, root) or path.stat().st_size > MAX_FILE_BYTES:
+        if not inside_file(path, root):
+            if not is_test_path(rel):
+                scan.unread.append(str(rel))
+            continue
+        if path.stat().st_size > MAX_FILE_BYTES:
             continue
         import_rel = import_path(rel)
         module = module_name(str(import_rel))
