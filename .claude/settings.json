@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__vexproof__scan_status",
+      "mcp__vexproof__list_alerts",
+      "mcp__vexproof__get_alert",
+      "mcp__vexproof__explain_evidence",
+      "mcp__vexproof__propose_vex",
+      "mcp__plugin_vexproof_vexproof__scan_status",
+      "mcp__plugin_vexproof_vexproof__list_alerts",
+      "mcp__plugin_vexproof_vexproof__get_alert",
+      "mcp__plugin_vexproof_vexproof__explain_evidence",
+      "mcp__plugin_vexproof_vexproof__propose_vex"
+    ],
+    "deny": [
+      "Bash(vexproof approve *)",
+      "Bash(vexproof reject *)",
+      "Bash(* vexproof approve *)",
+      "Bash(* vexproof reject *)",
+      "Bash(*/vexproof approve *)",
+      "Bash(*/vexproof reject *)",
+      "Bash(*python* -m vexproof* approve *)",
+      "Bash(*python* -m vexproof* reject *)",
+      "Bash(*curl *drafts/*/approve*)",
+      "Bash(*curl *drafts/*/reject*)",
+      "Bash(*wget *drafts/*/approve*)",
+      "Bash(*wget *drafts/*/reject*)",
+      "Edit(/.vexproof/**)"
+    ]
+  }
+}

@@ -24,6 +24,9 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - `vexproof mcp`, an MCP server for Claude Code and other clients: scan a project, page through
   its alerts, read the evidence, investigate one open alert with a model, and draft a clear for
   a person to review. It cannot approve a clear, and it calls a model only when asked, under `VEXPROOF_MCP_MAX_TOKENS`. It needs the new `mcp` extra.
+- A Claude Code plugin (`integrations/claude-code/`) with the MCP server and a
+  `triage-dependency-alerts` skill, project settings that deny the approve and reject commands,
+  and an example GitHub Actions workflow.
 - `findings.json` records the hops and edges its call-path reviews settled, and a digest of the
   project's code, so one alert can be investigated later from where the scan ended.
 

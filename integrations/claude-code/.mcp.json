@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "vexproof": {
+      "command": "uv",
+      "args": [
+        "run", "--directory", "${user_config.vexproof_dir}", "--locked", "--extra", "mcp",
+        "vexproof", "mcp"
+      ]
+    }
+  }
+}

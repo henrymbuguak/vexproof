@@ -1,0 +1,12 @@
+{
+  "name": "vexproof",
+  "description": "Evidence-backed triage of Python dependency alerts",
+  "owner": { "name": "Henry Mbugua" },
+  "plugins": [
+    {
+      "name": "vexproof",
+      "source": "./integrations/claude-code",
+      "description": "Find which dependency alerts reach your code, with evidence. Clears wait for your approval."
+    }
+  ]
+}

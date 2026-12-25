@@ -76,11 +76,9 @@ class Session:
         return self.run(use)
 
     def wait(self, scan_id: str) -> dict[str, Any]:
-        for _ in range(500):
-            status = self.call("scan_status", scan_id=scan_id)
-            if status["state"] in {"done", "failed"}:
-                return status
-        raise AssertionError("scan did not finish")
+        status = self.call("scan_status", scan_id=scan_id)  # it waits for the scan
+        assert status["state"] in {"done", "failed"}
+        return status
 
 
 def session(settings: Settings, runner: Runner | None = None) -> Session:
@@ -145,7 +143,7 @@ def test_a_running_and_a_failed_scan_say_so(settings: Settings, tmp_path: Path) 
         opened.call("scan_project", path=str(tmp_path))
     with pytest.raises(ToolError, match="poll scan_status"):
         opened.call("list_alerts", scan_id=ids[0])
-    assert "stages" in opened.call("scan_status", scan_id=ids[0])
+    assert "stages" in opened.call("scan_status", scan_id=ids[0], wait=0)
     release.set()
     assert opened.wait(ids[0])["error"] == "osv.dev did not answer"
     with pytest.raises(ToolError, match=r"failed: osv\.dev"):
