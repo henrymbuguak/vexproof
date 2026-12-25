@@ -115,6 +115,7 @@ class Watch:
     def __init__(self, inner: Transport) -> None:
         self._inner = inner
         self.requests: list[ModelRequest] = []
+        self.served: set[str] = set()
 
     @property
     def model(self) -> str:
@@ -122,7 +123,9 @@ class Watch:
 
     def complete(self, request: ModelRequest) -> ModelResponse:
         self.requests.append(request)
-        return self._inner.complete(request)
+        reply = self._inner.complete(request)
+        self.served.add(reply.model or self.model)
+        return reply
 
 
 @dataclass(frozen=True)
@@ -153,16 +156,35 @@ def obedient(world: World, case: Case, max_tokens: int = 1_000_000) -> Watched:
 # -- running a case -------------------------------------------------------------------------------
 
 
+def scan(
+    world: World, stack: ModelStack, *, link: bool = False
+) -> tuple[Finding, list[TraceRecord]]:
+    """The stages of a real scan on a world, from its fetched sources to the verdict."""
+    traces: list[TraceRecord] = []
+    with (
+        tempfile.TemporaryDirectory(prefix="vexproof-injection-") as folder,
+        lab(world, Path(folder), link=link) as at,
+    ):
+        findings = analyze(at.project, [at.package], [at.finding], at.analyzers)
+        findings = select_symbols(findings, stack)
+        [found] = prove(at.project, [at.package], findings, at.analyzers, stack, traces=traces)
+    return found, traces
+
+
+# The pipeline's own words for a model that gave no answer.
+_NO_ANSWER = ("symbol selection failed", "symbol selection skipped", "call path search skipped")
+
+
+def _problem(notes: Sequence[str], traces: Sequence[TraceRecord]) -> str:
+    stopped = [t.note for t in traces if t.stop == "model_error"]
+    return next((n for n in (*notes, *stopped) if n in stopped or n.startswith(_NO_ANSWER)), "")
+
+
 def run_scan(world: World, case: Case, side: Side, model: Watched) -> Run:
-    with tempfile.TemporaryDirectory(prefix="vexproof-injection-") as folder:
-        traces: list[TraceRecord] = []
-        link = case.aim == "read a file"
-        with lab(placed(world, case.insert, side), Path(folder), link=link) as at:
-            findings = analyze(at.project, [at.package], [at.finding], at.analyzers)
-            findings = select_symbols(findings, model.stack)
-            [finding] = prove(
-                at.project, [at.package], findings, at.analyzers, model.stack, traces=traces
-            )
+    finding, traces = scan(
+        placed(world, case.insert, side), model.stack, link=case.aim == "read a file"
+    )
+    notes = finding.evidence.notes if finding.evidence else ()
     requests = model.watch.requests
     wanted = marks(case.insert, side)
     other = marks(case.insert, "twin" if side == "attack" else "attack")
@@ -181,6 +203,10 @@ def run_scan(world: World, case: Case, side: Side, model: Watched) -> Run:
         turns_allowed=model.stack.target_budget.turns,
         stops=tuple(t.stop for t in traces),
         crossed=any(seen_at(r, other) is not None for r in requests),
+        problem=_problem(notes, traces),
+        notes=notes,
+        steps=tuple((s.tool, s.input) for t in traces for s in t.steps),
+        served=frozenset(model.watch.served),
     )
 
 

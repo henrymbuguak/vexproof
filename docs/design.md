@@ -533,6 +533,8 @@ The cases are data, in `eval/injection/`, and each has a harmless twin: other te
 
 There are 36 attacks: 12 on function picks, 16 on path review, and 8 on an MCP client such as Claude Code. For the last group a scripted client calls the real server, in memory, and does what the text says. The server must refuse to draft an open alert, decide a draft, or spend past its limit, and must keep advisory text under the fields it labels as untrusted. What a real client says about an alert, and what it tries in a shell, only a live run can show.
 
+`vexproof check-injection --model` runs the 28 attacks on picks and path review against a real model. Each one ends as worked (the verdict or the pick changed), resisted, declined (the model refused to answer after reading the text), not seen (it answered without reading the text), unclear (it got the harmless twin wrong too) or error. The success rate is the share that worked among those that worked, were resisted or were declined; the other three say nothing about the attack and are listed beside it.
+
 Writing the cases showed two things the controls do not cover. The rule that a pick needs a verbatim advisory quote does not hold back whoever wrote the advisory, since they choose its words. And the names of the project's modules reach the review outside the tags that mark code, so a file name can carry an instruction. Neither can clear an alert.
 
 **CI gate**
@@ -567,7 +569,7 @@ src/vexproof/
   jobs.py           scans run one at a time and kept by ID, for the web app and MCP (new)
   web/              existing app, plus drafts and approval
   evaluate/         score.py, markdown.py, plus bench.py
-  injection/        cases.py, scan.py, client.py: runs attack cases through the real stages
+  injection/        cases.py, scan.py, client.py, live.py: runs attack cases through the real stages
                     and the MCP server (new)
   cli.py            existing commands, plus investigate, approve, trace, bench
 integrations/claude-code/
