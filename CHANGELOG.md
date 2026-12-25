@@ -27,6 +27,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - A Claude Code plugin (`integrations/claude-code/`) with the MCP server and a
   `triage-dependency-alerts` skill, project settings that deny the approve and reject commands,
   and an example GitHub Actions workflow.
+- `scan_status` and `investigate_alert` wait up to 20 seconds for a result, and `list_alerts` marks
+  the open alerts that can be investigated.
 - `findings.json` records the hops and edges its call-path reviews settled, and a digest of the
   project's code, so one alert can be investigated later from where the scan ended.
 

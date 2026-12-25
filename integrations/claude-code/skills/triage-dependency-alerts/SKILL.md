@@ -24,9 +24,12 @@ package versions or from memory.
    most urgent first; keep it. Call `explain_evidence` on every `affected` alert, on the most
    urgent open ones, and on each clear you may propose.
 3. **Investigate, only if the user agreed to spend money on a model.** Call `investigate_alert`
-   on the most urgent open alerts, one at a time, five at most. Calling it again with the same
-   arguments reads the progress. Stop when the spending limit is reached. Without that
-   agreement, name the alerts where it would help and ask.
+   on the most urgent open alerts marked `can_investigate`, one at a time, five at most. Each call
+   waits for up to 20 seconds; repeat it until it is done. Stop when the spending limit is
+   reached. Without that agreement, name the alerts where it would help and ask.
+   `model_notes` may name a candidate path that was never verified, often because a method name
+   such as `read` or `loads` matched the wrong class. Open the project's code at that function
+   before you mention it. Leave it out if the call is not there, or if you could not look.
 4. **Propose.** Call `propose_vex` for each `not_affected` alert whose evidence you have read and
    find convincing. If that tool is unavailable or refuses, list the clear in the report instead.
 5. **Report**, in the shape below.

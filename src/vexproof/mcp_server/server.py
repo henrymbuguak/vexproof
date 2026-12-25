@@ -24,7 +24,7 @@ from vexproof.domain import Verdict
 from vexproof.errors import VexproofError
 from vexproof.jobs import Job, JobStore, Runner
 from vexproof.mcp_server import views
-from vexproof.mcp_server.investigate import Investigations, Work, default_work
+from vexproof.mcp_server.investigate import Investigations, Progress, Work, default_work
 from vexproof.mcp_server.spend import SpendLimit
 from vexproof.report.priority import Ranked
 from vexproof.service import (
@@ -91,6 +91,8 @@ ScanId = Annotated[str, Field(description="From scan_project")]
 AlertId = Annotated[
     str, Field(description="alert_id from list_alerts; an advisory id or CVE works when unique")
 ]
+
+Wait = Annotated[int, Field(ge=0, le=30, description="Seconds to wait for it to finish")]
 
 
 def default_runner(settings: Settings, spend: SpendLimit) -> Runner:
@@ -196,16 +198,13 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
     @server.tool(annotations=READ)
     def scan_status(
         scan_id: ScanId,
-        wait: Annotated[
-            int, Field(ge=0, le=30, description="Seconds to wait for the scan to finish")
-        ] = 20,
+        wait: Wait = 20,
     ) -> dict[str, Any]:
         """How far a scan is; once it is done, its counts by verdict. It answers when the scan
         finishes or after `wait` seconds, so call it again at once while the scan runs."""
-        deadline = time.monotonic() + wait
         job = store.get(scan_id)
-        while job and job.state in {"queued", "running"} and time.monotonic() < deadline:
-            time.sleep(0.1)  # a client may have no way to wait between calls
+        if job:
+            _wait(job, wait)
         if job is None:
             raise ToolError(f"there is no scan {views.clean(scan_id, 40)}; run scan_project")
         status: dict[str, Any] = {"scan_id": job.id, "state": job.state}
@@ -270,10 +269,12 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
         again: Annotated[
             bool, Field(description="Start over after a failure or an unsatisfying result")
         ] = False,
+        wait: Wait = 20,
     ) -> dict[str, Any]:
         """Have a model look for a call path to one open alert, checked by the verifier. This
         spends the user's money: use it only when they asked for it. It takes minutes: the first
-        call starts it, and calling again with the same arguments reads its progress or result.
+        call starts it, and each call answers when it finishes or after `wait` seconds. Call again
+        at once, without `again`, until it is done.
         It can prove an alert reachable, never safe."""
 
         def run() -> dict[str, Any]:
@@ -288,11 +289,12 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
                 if spend.used_up:
                     raise VexproofError(spend.reached())
                 found = investigations.start(scan.id, scan.document, finding)
+            _wait(found, wait)
             shown: dict[str, Any] = {"alert_id": finding.id, "state": found.state}
             if found.state == "failed":
                 return shown | {"error": views.clean(found.error or "")}
             if found.result is None:
-                return shown | {"next": "call again in half a minute, without `again`"}
+                return shown | {"next": "call again, without `again`"}
             return shown | views.investigated(finding, found.result)
 
         return _plain(run, ToolError)
@@ -347,6 +349,13 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
         return _plain(read, ResourceError)
 
     return server
+
+
+def _wait(run: Job | Progress, seconds: int) -> None:
+    """Until it finishes, or this long: a client may have no way to wait between calls."""
+    deadline = time.monotonic() + seconds
+    while run.state in {"queued", "running"} and time.monotonic() < deadline:
+        time.sleep(0.1)
 
 
 def _plain[T](read: Callable[[], T], error: type[Exception]) -> T:

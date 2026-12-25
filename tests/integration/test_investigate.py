@@ -119,12 +119,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
 
 def _wait(opened: Session, alert: str, **arguments: Any) -> dict[str, Any]:
     result = opened.call("investigate_alert", scan_id=SCAN_ID, alert_id=alert, **arguments)
-    for _ in range(500):
-        if result["state"] in {"done", "failed"}:
-            return result
-        assert "call again" in result["next"]
-        result = opened.call("investigate_alert", scan_id=SCAN_ID, alert_id=alert)
-    raise AssertionError("the investigation did not finish")
+    assert result["state"] in {"done", "failed"}  # one call waits for it
+    return result
 
 
 def _files(folder: Path) -> dict[str, bytes]:
@@ -215,6 +211,10 @@ def test_what_cannot_be_investigated(world: World) -> None:
     save(world.settings, document)
     with pytest.raises(ToolError, match="no changed Python function"):
         opened.call("investigate_alert", scan_id=SCAN_ID, alert_id="GHSA-save")
+    listed = opened.call("list_alerts", scan_id=SCAN_ID)["alerts"]
+    marks = {a["alert_id"].split(":")[0]: a.get("can_investigate") for a in listed}
+    assert marks["GHSA-frame"] is None  # decided
+    assert (marks["GHSA-save"], marks["GHSA-unpack"]) == (False, True)
     unset = Settings.model_validate(
         {"VEXPROOF_CACHE_DIR": world.settings.cache_dir, "MODEL_API_KEY": ""}
     )
@@ -248,8 +248,11 @@ def test_one_run_per_alert_and_three_waiting(world: World) -> None:
 
     opened = Session(create_server(world.settings, work=work))
     for alert in ("GHSA-0", "GHSA-0", "GHSA-1", "GHSA-2"):
-        shown = opened.call("investigate_alert", scan_id=SCAN_ID, alert_id=alert, again=True)
+        shown = opened.call(
+            "investigate_alert", scan_id=SCAN_ID, alert_id=alert, again=True, wait=0
+        )
         assert shown["state"] in {"queued", "running"}
+        assert "call again" in shown["next"]
     with pytest.raises(ToolError, match="three investigations are already waiting"):
         opened.call("investigate_alert", scan_id=SCAN_ID, alert_id="GHSA-3")
     release.set()
