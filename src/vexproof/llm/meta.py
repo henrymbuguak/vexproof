@@ -83,7 +83,7 @@ class MetaTransport:
 
     @stamina.retry(on=_TRANSIENT, attempts=4, timeout=180.0)
     def _call(self, request: ModelRequest) -> ModelResponse:
-        if request.tools:  # never sent as text: a model with tools of its own calls those instead
+        if request.tools:  # never sent as text: that did not work (ADR 0026)
             raise ModelError("this OpenAI-compatible transport cannot call tools")
         if not request.schema:
             raise ModelError("this OpenAI-compatible transport needs a response schema")

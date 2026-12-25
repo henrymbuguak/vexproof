@@ -17,7 +17,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 ### Fixed
 
 - With Muse Spark through Ollama, path reviews and investigations did nothing in `v0.3.0` to
-  `v0.4.1`: every tool call was lost, and each review spent its 12 turns and left the alert open.
+  `v0.4.1`: vexproof ignored a tool call that came after a sentence, and many replies held no call.
+  Each review spent its 12 turns and left the alert open.
   Function picks were not affected, and no clear could come of it. The five investigations of the
   Phase 3 live test ran into this, so they say nothing about what an investigation can prove.
 
