@@ -3,7 +3,11 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
-## Unreleased
+## 0.4.0 - Phase 3: human approval of clears, an MCP server and a Claude Code plugin
+
+vexproof can now be driven from Claude Code: it scans, explains the evidence and drafts clears. It
+cannot approve them. An export says `not_affected` only for a clear with a person's approval on
+record.
 
 ### Changed
 
@@ -23,7 +27,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - Finished scans keep their links when the web app restarts.
 - `vexproof mcp`, an MCP server for Claude Code and other clients: scan a project, page through
   its alerts, read the evidence, investigate one open alert with a model, and draft a clear for
-  a person to review. It cannot approve a clear, and it calls a model only when asked, under `VEXPROOF_MCP_MAX_TOKENS`. It needs the new `mcp` extra.
+  a person to review. It cannot approve a clear, and it calls a model only when asked, under
+  `VEXPROOF_MCP_MAX_TOKENS`. It needs the new `mcp` extra.
 - A Claude Code plugin (`integrations/claude-code/`) with the MCP server and a
   `triage-dependency-alerts` skill, project settings that deny the approve and reject commands,
   and an example GitHub Actions workflow.
@@ -35,7 +40,25 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 ### Fixed
 
 - Two vexproof processes sharing a cache, such as the web app and the MCP server, no longer make a
-  scan fail with "Expecting value: line 1 column 1" when one reads a file the other is writing.
+  scan fail with "Expecting value: line 1 column 1" when one reads a file the other is writing
+  (#115).
+
+### Known limits
+
+- Investigations are not yet worth much: in the live test none of five proved a path, at $0.47,
+  and the candidate paths they named were mostly wrong.
+- The example GitHub Actions workflow has not run on GitHub yet.
+- The deny rules and the terminal check stop mistakes, not a determined agent running as you.
+  Approvals are not signed.
+- Local scans made before this release must be repeated before their clears can be proposed or their
+  alerts investigated.
+
+### Measured
+
+- The six tuning projects, replayed at no cost: all 776 verdicts are the same as in 0.3.0, so the
+  figures are too (`eval/results/tuning-1cfdf6c.md`).
+- One live triage of a real repository from Claude Code: 49 alerts, 6 clears drafted, one approved
+  and exported, $1.08 (`eval/results/phase3-live-jazzband-953067d.md`).
 
 ## 0.3.0 - Phases 1 and 2: a benchmark, the installed set, and a review loop on native tools
 

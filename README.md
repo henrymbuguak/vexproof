@@ -59,7 +59,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
 | 1: Public benchmark | **Complete** (9 December). [py-reachability-bench `v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0): 42 pinned projects (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and 357 advisory labels on three tuning projects, each confirmed by a second method. `vexproof bench` scores clears against both the runs and the labels |
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
-| 3: MCP server and Claude Code integration | In progress: human approval of clears ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)), and the MCP server and [Claude Code plugin](#8-use-it-from-claude-code-optional) are in, and were [tested live on a real repository](eval/results/phase3-live-jazzband-953067d.md); the `v0.4.0` release is next |
+| 3: MCP server and Claude Code integration | **Released as [`v0.4.0`](CHANGELOG.md)** (25 December). Exports list a clear as `not_affected` only once a person approves it ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)); an MCP server and a [Claude Code plugin](#8-use-it-from-claude-code-optional) scan, explain and draft clears but cannot approve them. In a [live test on a real repository](eval/results/phase3-live-jazzband-953067d.md) the route worked, and none of five model investigations proved a path |
 | 4: Prompt-injection test suite | Planned |
 | 5: Release | Planned |
 
@@ -67,7 +67,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 groups that share a deciding module. On the six projects whose rules were written against their
 code or because of their results, `vexproof bench` finds 35 clears in 23 groups, none
 contradicted by a production-shaped run: an approximate 95% upper bound of 12.2%, assuming
-independent groups ([eval/results/tuning-1f34257.md](eval/results/tuning-1f34257.md)). Before
+independent groups ([eval/results/tuning-1cfdf6c.md](eval/results/tuning-1cfdf6c.md)). Before
 Phase 2 it was 37 clears in 24 groups, 11.7%.
 The figure quoted until 1 December, 30 groups and 9.5%, held one wrong clear (a gunicorn advisory
 on a project gunicorn serves), which the benchmark found once it ran each project's real server
@@ -508,8 +508,8 @@ for a clear with an approval on record.
 **In CI.** [`vexproof-triage.yml`](integrations/claude-code/ci/vexproof-triage.yml) is a GitHub
 Actions workflow to copy into your project. Its gate runs the command line without a model and
 fails on a known-exploited alert that is not cleared. Claude then writes the job summary, if you
-add an `ANTHROPIC_API_KEY` secret, and stops at about $1 a run. It needs vexproof `v0.4.0`, which
-is not released yet.
+add an `ANTHROPIC_API_KEY` secret, and stops at about $1 a run. It uses vexproof
+`v0.4.0`. Its commands were tested on a laptop; the workflow itself has not run on GitHub yet.
 
 ## How vexproof decides
 
