@@ -10,7 +10,7 @@
    steer the search, never invent a hop. It can also propose a typed edge (a signal receiver, a
    registry entry) that the call index cannot see; code checks it (`edges.py`) before the search
    may use it. Each step is a tool call in one conversation that only grows, so earlier turns
-   are read from the prompt cache (native on Claude, emulated for other transports).
+   are read from the prompt cache. Only the Claude transport can call tools (ADR 0026).
 4. No candidate path at all: the same loop investigates, if a model is available. It reads
    callers and code, routes the search `through` steps it finds, or proposes typed edges; any
    path it reaches is verified like the others. A search that lands on a path of certain hops
@@ -67,8 +67,7 @@ Stop = Literal[
 
 
 class TraceAction(BaseModel):
-    """One review step: a tool call's name and input. Strict, with no repair: a transport that
-    has no native tools repairs its model's replies before they get here (`emulated_tools`)."""
+    """One review step: a tool call's name and input. Strict, with no repair."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -87,19 +86,6 @@ _NAMES = {"type": "array", "items": {"type": "string"}}
 _REASON = {"type": "string", "description": "one or two sentences"}
 
 
-# What models without native tools say instead of the five names, seen with Muse Spark Open and
-# close variants; only the emulating transport reads them.
-_ALIASES = {
-    "search": ["avoid", "search_again", "re_search", "research", "retry", "reroute", "route",
-               "alternative", "find_path", "new_path", "reject_hop"],
-    "accept": ["approve", "confirm", "plausible", "accept_path", "yes"],
-    "give_up": ["reject", "giveup", "stop", "no_path", "none", "unreachable"],
-    "callers": ["find_callers", "who_calls", "list_callers", "caller"],
-    "source": ["read", "show", "show_source", "view", "inspect", "code"],
-    "propose_edge": ["propose", "add_edge", "edge", "typed_edge", "connect"],
-}  # fmt: skip
-
-
 def _tool(tool: str, description: str, **properties: dict[str, Any]) -> ToolSpec:
     schema = {
         "type": "object",
@@ -107,7 +93,7 @@ def _tool(tool: str, description: str, **properties: dict[str, Any]) -> ToolSpec
         "required": list(properties),
         "additionalProperties": False,
     }
-    return ToolSpec(tool, description, schema, frozenset(_ALIASES.get(tool, ())))
+    return ToolSpec(tool, description, schema)
 
 
 TOOLS = (

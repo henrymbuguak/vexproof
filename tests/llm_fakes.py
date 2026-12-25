@@ -44,9 +44,9 @@ def scripted_stack(
     *,
     mode: Mode = "live",
     max_tokens: int = 1_000_000,
-    api: Api = "responses",
+    api: Api = "anthropic",
 ) -> tuple[ModelStack, ScriptedTransport]:
-    """`api="anthropic"` makes the stack take native tool calls, as Claude's does."""
+    """`api="chat"` makes the stack one that only picks functions, with no path review."""
     live = ScriptedTransport(script)
     config = ModelConfig(
         api_key=None,

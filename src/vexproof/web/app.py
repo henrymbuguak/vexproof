@@ -117,6 +117,7 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
         tier_class=TIER_CLASS,
         finding_key=finding_key,
         model_label=model.model if model.ready else None,
+        reviewer_label=(model.trace_model or model.model) if model.reviews else None,
     )
     templates.filters["quote"] = lambda s: quote(str(s), safe="")
     templates.filters["sentence"] = lambda s: str(s)[:1].upper() + str(s)[1:]

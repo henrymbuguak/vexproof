@@ -41,19 +41,22 @@ class Settings(BaseSettings):
         description="Resolve requirements to every package pip would install as of the commit's "
         "day (ADR 0024); off, the inventory is Syft's and the exact pins only",
     )
-    # Secrets are optional here; each stage that needs one checks and fails with a clear message.
+    # Claude is the default, but nothing is sent to it until a model is asked for: by choosing one
+    # here, or with `--model`. The SDK finds its own credentials. MODEL_API_KEY is for the
+    # OpenAI-compatible endpoints ("responses" and "chat"), which only pick functions (ADR 0026).
     model_api_key: SecretStr | None = Field(default=None, alias="MODEL_API_KEY")
     model_base_url: str = Field(default="https://api.meta.ai/v1", alias="VEXPROOF_MODEL_BASE_URL")
-    model: str = Field(default="muse-spark-1.1", alias="VEXPROOF_MODEL")
+    model: str = Field(default="claude-haiku-5-5", alias="VEXPROOF_MODEL")
     model_api: Literal["responses", "chat", "anthropic"] = Field(
-        default="responses", alias="VEXPROOF_MODEL_API"
+        default="anthropic", alias="VEXPROOF_MODEL_API"
     )
     # Claude only: how hard the model thinks (None: the model's default), and whether a refused
     # request is retried on the server's fallback model
     model_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = Field(
         default=None, alias="VEXPROOF_MODEL_EFFORT"
     )
-    # path review's own model and effort (ADR 0018); unset, it uses VEXPROOF_MODEL and its effort
+    # path review's own model and effort (ADR 0018); unset, it uses VEXPROOF_MODEL and its effort,
+    # or Claude Sonnet 5.5 if that is unset too
     trace_model: str | None = Field(default=None, alias="VEXPROOF_TRACE_MODEL")
     trace_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = Field(
         default=None, alias="VEXPROOF_TRACE_EFFORT"

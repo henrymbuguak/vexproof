@@ -2,7 +2,8 @@
 
 Meta recommends the Responses API for Muse Spark; Chat Completions is available as a fallback
 (`VEXPROOF_MODEL_API=chat`), and is what local servers such as Ollama support best. Both use
-JSON-schema structured output. Transient failures (network, 429, 5xx) are retried with backoff;
+JSON-schema structured output, which is enough to pick functions; tools are not supported, so path
+review needs Claude (ADR 0026). Transient failures (network, 429, 5xx) are retried with backoff;
 authentication, billing and request errors are not.
 """
 
@@ -15,7 +16,6 @@ from typing import Any, Literal
 import openai
 import stamina
 
-from vexproof.llm import emulated_tools
 from vexproof.llm.types import (
     ModelError,
     ModelRequest,
@@ -59,7 +59,7 @@ class MetaTransport:
     def complete(self, request: ModelRequest) -> ModelResponse:
         started = time.perf_counter()
         try:
-            response = self._emulate(request) if request.tools else self._call(request)
+            response = self._call(request)
         except openai.AuthenticationError as exc:
             raise ModelError("the Model API rejected the API key (check MODEL_API_KEY)") from exc
         except openai.PermissionDeniedError as exc:
@@ -81,28 +81,13 @@ class MetaTransport:
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         return dataclasses.replace(response, latency_ms=elapsed_ms)
 
-    def _emulate(self, request: ModelRequest) -> ModelResponse:
-        """Tool calls as one structured answer per turn, repaired (`emulated_tools`)."""
-        as_answer = dataclasses.replace(
-            request,
-            system=emulated_tools.system_prompt(request),
-            schema_name=emulated_tools.SCHEMA_NAME,
-            schema=emulated_tools.schema(request),
-            tools=(),
-        )
-        reply = self._call(as_answer, emulated_tools.transcript(request))
-        call = emulated_tools.parse(reply.text, request.tools, f"call-{len(request.messages)}")
-        if call is None:
-            return reply
-        return dataclasses.replace(reply, tool_calls=(call,), stop_reason="tool_use")
-
     @stamina.retry(on=_TRANSIENT, attempts=4, timeout=180.0)
-    def _call(
-        self, request: ModelRequest, messages: list[dict[str, str]] | None = None
-    ) -> ModelResponse:
+    def _call(self, request: ModelRequest) -> ModelResponse:
+        if request.tools:  # never sent as text: a model with tools of its own calls those instead
+            raise ModelError("this OpenAI-compatible transport cannot call tools")
         if not request.schema:
             raise ModelError("this OpenAI-compatible transport needs a response schema")
-        turns = messages or [{"role": m.role, "content": m.content} for m in request.messages]
+        turns = [{"role": m.role, "content": m.content} for m in request.messages]
         if self._api == "chat":
             return self._chat(request, turns)
         return self._responses(request, turns)

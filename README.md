@@ -49,8 +49,8 @@ uv run vexproof serve      # open http://127.0.0.1:8000 and choose Demo result
 
 ## Status on `develop` (25 December 2026)
 
-The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0025. Muse Spark stays the
-default model until the benchmark compares it with Claude, and no clear ever depends on a model
+The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0026. Claude is the default
+model, used only when you ask for a model, and no clear ever depends on a model
 ([ADR 0020](docs/adr/0020-model-may-block-never-enable-clear.md)).
 
 | Phase | Status |
@@ -137,7 +137,7 @@ vexproof settles 28 of them:
 ## The approach
 
 vexproof gives each job to whichever part does it best. **Deterministic analysis** handles
-everything the code can prove. **Muse Spark** handles what needs reading and judgment.
+everything the code can prove. **A model** handles what needs reading and judgment.
 **A verifier** checks every model answer against the code before vexproof uses it.
 
 ```mermaid
@@ -148,11 +148,11 @@ flowchart TB
     end
     subgraph pick ["2. Pick"]
         direction LR
-        E{{Muse Spark picks<br/>the vulnerable function}} --> F[Verifier checks the pick]
+        E{{A model picks<br/>the vulnerable function}} --> F[Verifier checks the pick]
     end
     subgraph prove ["3. Prove and report"]
         direction LR
-        G[Clear unloaded modules,<br/>search call paths] --> H{{Muse Spark reviews<br/>uncertain steps}} --> I[Verifier re-checks<br/>every step] --> J[Priority, upgrade plan,<br/>OpenVEX, web app]
+        G[Clear unloaded modules,<br/>search call paths] --> H{{Claude reviews<br/>uncertain steps}} --> I[Verifier re-checks<br/>every step] --> J[Priority, upgrade plan,<br/>OpenVEX, web app]
     end
     collect --> pick --> prove
 ```
@@ -161,7 +161,7 @@ flowchart TB
    advisories in OSV, exploitation in CISA KEV, and exploit likelihood in FIRST EPSS.
 2. **Find what each fix changed.** It fetches each fix commit with `git`, diffs it, maps the
    changed lines to functions, and confirms that those functions exist in the installed version.
-3. **Pick the vulnerable function (Muse Spark).** The model reads the advisory and each
+3. **Pick the vulnerable function (a model).** The model reads the advisory and each
    candidate function's diff, picks the function the advisory is about, and quotes the advisory
    to justify the pick. The verifier rejects any name that is not a real candidate and any quote
    that is not in the advisory.
@@ -175,7 +175,7 @@ flowchart TB
    - **Reachable** when it finds a call path from your code to the vulnerable function. Most
      steps are **certain**: the code shows exactly which function gets called. Some are
      **uncertain**: a method is called on an object whose type Python only knows at run time.
-     Muse Spark judges whether each uncertain step is plausible, and the verifier re-checks every
+     Claude judges whether each uncertain step is plausible, and the verifier re-checks every
      step against the code.
    - **Open** when neither applies. vexproof lists open alerts with a reason and never drops
      them silently.
@@ -307,7 +307,7 @@ Three cases show each job:
 | Git | Cloning, fetching fix commits | [git-scm.com](https://git-scm.com/downloads) |
 | [uv](https://docs.astral.sh/uv/) | Python 3.12 and all dependencies | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | [Syft](https://github.com/anchore/syft) | Listing a project's dependencies (step 6 only) | `brew install syft`, or `curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh \| sh -s -- -b /usr/local/bin` |
-| [Ollama](https://ollama.com) | Muse Spark Open (steps 5 and 6 only) | [ollama.com/download](https://ollama.com/download) |
+| An Anthropic API key | Function picks and path reviews (optional, step 5) | [platform.claude.com](https://platform.claude.com) |
 | Docker (optional) | Running everything in one container | [docs.docker.com](https://docs.docker.com/get-docker/) |
 
 uv downloads Python 3.12 by itself if your machine does not have it. Step 3 uses `make`, which
@@ -372,22 +372,15 @@ uv run vexproof eval examples/demo/findings.json --observed eval/observed/shop-1
     --gold eval/gold/symbols.yaml
 ```
 
-### 5. Configure Muse Spark
+### 5. Configure a model (optional)
 
-vexproof uses **Muse Spark Open** (`muse-spark-open:cloud`), Meta's open-weight Muse Spark,
-served through [Ollama](https://ollama.com). It needs no API key. I produced every result in
-this README this way.
+vexproof uses **Claude** by default: Haiku 5.5 picks the vulnerable function and Sonnet 5.5
+reviews call paths. This costs money on your Anthropic account. Without a model, scans still list,
+rank and clear alerts, and prove the paths whose every step is certain.
 
-1. Install Ollama, sign in (Muse Spark Open runs on Ollama's cloud), and fetch the model:
-
-   ```bash
-   ollama signin
-   ollama pull muse-spark-open:cloud
-   ollama serve        # skip this if the Ollama app is already running
-   ```
-
-2. Copy the example settings. They already point at Muse Spark Open, so you do not need to
-   edit anything. git ignores `.env`, so nothing in it leaves your machine.
+1. Give the Anthropic SDK your credentials: set `ANTHROPIC_API_KEY` in your shell, or run
+   `ant auth login`. Neither goes in `.env`.
+2. Copy the example settings, which choose the two models. git ignores `.env`.
 
    ```bash
    cp .env.example .env
@@ -401,20 +394,19 @@ this README this way.
    ```
 
    `check-model` prints GO only when the model gets at least 75% of the gold cases right and
-   invents no function names. If Ollama is not running, it says so and prints NO-GO.
+   invents no function names.
 
-vexproof talks to the model through an OpenAI-compatible client, so `.env.example` also holds a
-commented-out block for the hosted Meta Model API. **I have not run vexproof against the Meta
-Model API:** I could not complete the account's billing setup during the event, so treat that
-path as untested.
+**Nothing is sent to Claude until you ask for a model**, by choosing one in `.env` as above or by
+adding `--model` to a scan. An API key that you set for another tool is not enough.
 
-**Claude (on `develop`).** Set `VEXPROOF_MODEL_API=anthropic` and a Claude model such as
-`VEXPROOF_MODEL=claude-opus-5-5` (the commented block in `.env.example`). The Anthropic SDK
-finds your credentials itself, from `ANTHROPIC_API_KEY` or an `ant auth login` profile, so
-nothing secret goes in `.env`. Answers use Claude's structured outputs; a refused or cut-off
-answer leaves the alert open with the reason, never a guess; and a refused request is retried on
-the server's fallback model unless `VEXPROOF_MODEL_FALLBACKS=false`. Run `vexproof check-model`
-first. Muse Spark stays the default until the benchmark compares the two.
+Answers use Claude's structured outputs. A refused or cut-off answer leaves the alert open with the
+reason, never a guess. A refused request is retried on the server's fallback model unless
+`VEXPROOF_MODEL_FALLBACKS=false`.
+
+**Muse Spark, Ollama and other OpenAI-compatible servers** can still pick functions; `.env.example`
+has the settings. They do not review call paths, so a path with an uncertain step stays open
+([ADR 0026](docs/adr/0026-claude-default-other-models-pick-only.md)). In `v0.3.0` to `v0.4.1` those
+reviews ran and used tokens, but with Muse Spark through Ollama they did nothing.
 
 ### 6. Scan a project
 
@@ -431,7 +423,7 @@ uv run vexproof scan https://github.com/henrymbuguak/Shopping-Cart-Using-Django-
 ```
 
 The first scan downloads packages and fix commits and asks the model about each alert that has
-a fix commit to read. It takes several minutes and needs Syft and Ollama. vexproof caches all
+a fix commit to read, if you configured one. It takes several minutes and needs Syft. vexproof caches all
 of it in `.vexproof-cache/`, so a second scan runs in seconds and makes no new model calls. To
 skip the model entirely, add `--no-model`.
 
@@ -651,7 +643,8 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
   exercised by the workloads, so the evaluation could not confirm them.
 - **Paths that start in `manage.py`** are reachable only by an operator, and vexproof does not
   label them that way yet.
-- **The hosted Meta Model API is untested.** The `v0.1.0` results use Muse Spark Open through
+- **Only Claude reviews call paths.** Muse Spark and other OpenAI-compatible models pick functions
+  only, and the hosted Meta Model API is untested. The `v0.1.0` results use Muse Spark Open through
   Ollama; the Claude results on `develop` use the Anthropic API.
 
 ## Project layout
@@ -661,7 +654,7 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
 | `src/vexproof/ingest/`, `sources/` | SBOMs, repositories at a commit, package files |
 | `src/vexproof/intel/` | OSV, CISA KEV and EPSS clients |
 | `src/vexproof/static/` | Which modules your code can load, the code index, framework rules |
-| `src/vexproof/symbols/`, `llm/`, `prompts/` | Function picks with Muse Spark or Claude, the verifier, recorded model answers, versioned prompts |
+| `src/vexproof/symbols/`, `llm/`, `prompts/` | Function picks, the verifier, recorded model answers, versioned prompts |
 | `src/vexproof/evidence/` | Clears and call-path search, review and verification |
 | `src/vexproof/approvals/` | What a person's approval of a clear covers, and the record of it |
 | `src/vexproof/report/` | Priority, upgrade plan, OpenVEX and HTML |
@@ -708,9 +701,10 @@ dataset) clone each one at a pinned commit into a throwaway directory.
 
 **Used, not built:**
 
-- **Meta models:** Muse Spark Open (`muse-spark-open:cloud`), served by Ollama, picks the
-  vulnerable function for each alert and reviews uncertain call-path steps. Every result in this
-  repository comes from Muse Spark Open. I did not use the hosted Meta Model API: I could not
+- **Claude models:** Haiku 5.5, Sonnet 5.5 and Opus 5.5 through the Anthropic API, on `develop`.
+- **Meta models:** in `v0.1.0`, Muse Spark Open (`muse-spark-open:cloud`), served by Ollama, picked
+  the vulnerable function for each alert and reviewed uncertain call-path steps. Every `v0.1.0`
+  result comes from it. I did not use the hosted Meta Model API: I could not
   complete its billing setup during the event. The OpenAI-compatible client can target it, but
   that path is untested. The prompts are my own, versioned in `src/vexproof/prompts/`.
 - **Third-party libraries:** pydantic, pydantic-settings, httpx, stamina, packaging, cvss,

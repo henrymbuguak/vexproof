@@ -5,6 +5,22 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
+### Changed
+
+- Claude is the default model: Haiku 5.5 picks functions and Sonnet 5.5 reviews call paths. It is
+  used only when your settings choose a model or you pass `--model`: a key set for another tool is
+  not enough to spend on (ADR 0026).
+- Muse Spark, Ollama and other OpenAI-compatible models pick functions only. Path review and
+  investigations need Claude, and say so. **If you set `VEXPROOF_MODEL` to such a model without
+  `VEXPROOF_MODEL_API`, add `VEXPROOF_MODEL_API=responses`**, the old default.
+
+### Fixed
+
+- With Muse Spark through Ollama, path reviews and investigations did nothing in `v0.3.0` to
+  `v0.4.1`: every tool call was lost, and each review spent its 12 turns and left the alert open.
+  Function picks were not affected, and no clear could come of it. The five investigations of the
+  Phase 3 live test ran into this, so they say nothing about what an investigation can prove.
+
 ### Added
 
 - The injection suite has its 36 attacks: 12 on function picks, 16 on path review and 8 on an MCP

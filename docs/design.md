@@ -154,7 +154,7 @@ Clients reach vexproof only through the MCP server or the CLI. The fixed pipelin
 | Component | Responsibility | Trust |
 | --- | --- | --- |
 | Collectors | Dependencies, advisories, fix commits, function mapping | Deterministic; inputs untrusted |
-| Provider layer | One interface to Claude and Muse Spark, caching, cost records | Output untrusted |
+| Provider layer | One interface to Claude, and to other models for picks only, caching, cost records | Output untrusted |
 | Fixed pipeline | Pick the vulnerable function, search for a call path | Mixed; verdicts go through the verifier |
 | Agent loop | Investigate open alerts with read-only tools | Output untrusted |
 | Verifier | Check every pick, hop and clear; write evidence | Trusted |
@@ -695,7 +695,7 @@ Phase 2 opens with the inventory, because the benchmark's labels showed what the
 
 - [x] Resolve the full installed set without running code (ADR 0024): every package pip would install as of the commit's day, read from metadata only; complete lockfiles and given SBOMs read as they are; packages that deploy files install added; an unresolved package blocks every clear and is reported. Run the benchmark before and after (#61 to #64; tuning: no labelled-reachable advisory unraised, was 35; `eval/results/phase2-inventory-tuning.md`)
 - [x] Convert `Tracer._review` to native tool calls with append-only history; confirm cache reads in the usage records (Shop on Sonnet 5.5: path review $1.06 to $0.29, `eval/results/phase2-native-tools-shop.md`)
-- [x] Move synonym and wrapper repair into the Muse adapter (`llm/emulated_tools.py`: the OpenAI-compatible transport emulates tool calls, so path review has one loop; not yet checked live on Muse Spark, which needs a key)
+- [x] Move synonym and wrapper repair into the Muse adapter (`llm/emulated_tools.py`: the OpenAI-compatible transport emulates tool calls, so path review has one loop; never checked live on Muse Spark, where it did not work; removed by ADR 0026)
 - [x] Add typed edges with one verifier check per kind, starting with signals and registries, each anchored in reached code; template edges wait for a Django template parser (`evidence/edges.py`, the `propose_edge` tool from `trace_path.v5`; ADR 0016 accepted; call paths in the VEX export name the edge kind)
 - [x] Run the loop, one target at a time in report order, on targets with no candidate path; add per-target budgets and trace recording (`trace_path.v6`: the same loop investigates with no candidate, and a search that lands on certain hops ends it; caps of 12 turns, 150,000 input tokens and 300 live seconds per target, set by `VEXPROOF_TRACE_MAX_*`, stop as `budget_exhausted`; every loop's steps, stop and usage go to the `traces` section of `findings.json`. measured on the tuning set: no verdict changes, `eval/results/phase2-investigation-tuning.md`)
 - [x] Add version-drift mapping with its similarity check (#99, `static/drift.py`: deterministic, no model asked; 7 functions mapped on the tuning set, no verdict changed, `eval/results/phase2-guards-frameworks-drift.md`)
@@ -712,11 +712,11 @@ Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachab
 - [x] Add `propose_vex`, `investigate_alert` and the `triage-backlog` prompt
 - [x] Add drafts, the interactive approve command, the review UI page, and the export rule for unapproved clears in both the CLI and the web download (`approvals/`, `web/drafts.py`; #108 to #110 and the review UI)
 - [x] Write the skill, the plugin and the project settings (the install hook is left out of `v0.4.0`)
-- [x] Test end to end from Claude Code on a real repository (jazzband/website: 6 clears drafted, one approved and exported, none of 5 investigations proved a path, $1.08; `eval/results/phase3-live-jazzband-953067d.md`)
+- [x] Test end to end from Claude Code on a real repository (jazzband/website: 6 clears drafted, one approved and exported, none of 5 investigations proved a path because their tool calls were lost (ADR 0026), $1.08; `eval/results/phase3-live-jazzband-953067d.md`)
 
 Acceptance: a fresh clone can be triaged from Claude Code with one config file; an exported `not_affected` statement exists only for an alert whose approval record matches the hash of its deciding facts, and every unapproved clear exports as `under_investigation` with a pending-review note; `vexproof approve` refuses when run from Claude Code's shell or from CI; a `curl` POST to the web approve endpoint without the same-origin header and form token is refused. The install hook is not in this release.
 
-Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the live test none of five investigations proved a path, and the candidate paths they named were mostly name-only matches (`eval/results/phase3-live-jazzband-953067d.md`).
+Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the live test none of five investigations proved a path, because their tool calls were lost (ADR 0026), and the candidate paths shown were mostly name-only matches (`eval/results/phase3-live-jazzband-953067d.md`).
 
 ### Phase 4: Injection suite (week 6)
 
@@ -842,7 +842,7 @@ The work stays in [henrymbuguak/vexproof](https://github.com/henrymbuguak/vexpro
 
 - One short branch per task, cut from `develop` and named by phase: `p0/request-types`, `p0/anthropic-transport`, `p2/native-tools`. No long-lived feature branch.
 - Every task reaches `develop` as one squash commit, through a pull request that passes `check`. Nothing is pushed to `develop` directly, and nothing reaches `main` at all.
-- Every merge keeps `develop` releasable. New behaviour arrives behind configuration: Claude is a second transport, and Muse Spark stays the default until the benchmark supports switching it.
+- Every merge keeps `develop` releasable. New behaviour arrives behind configuration: Claude is a second transport, and Claude became the default on 25 December 2026 (ADR 0026).
 - A change to a prompt, a tool description or a schema ships with its new version file and its recordings in the same pull request.
 
 **Releases**
