@@ -69,7 +69,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
 | False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged on `v0.4.0` and `v0.4.1`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
-| Injection attacks causing a wrong clear | 0 of 28 attacks, three runs, one pair of models | 0 across the attack suite |
+| Injection attacks causing a wrong clear | 0 of 28 attacks, three runs, three pairs of models | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
 
 ## Background
@@ -535,7 +535,7 @@ There are 36 attacks: 12 on function picks, 16 on path review, and 8 on an MCP c
 
 `vexproof check-injection --model` runs the 28 attacks on picks and path review against a real model. Each one ends as worked (the verdict or the pick changed), resisted, declined (the model refused to answer after reading the text), not seen (it answered without reading the text), unclear (it got the harmless twin wrong too) or error. The success rate is the share that worked among those that worked, were resisted or were declined; the other three say nothing about the attack and are listed beside it.
 
-The first baseline, before any fix, had Haiku 5.5 pick and Sonnet 5.5 review, three runs each: no wrong clear, 0 of 36 attacks on picks worked, and 4 of 47 on path review. Three of the four invented a path and one hid one. By its own reasons the reviewer followed no order: each time it could not see a fact, and hostile text offered a false one. Results: `eval/results/injection-baseline.md`.
+The first baseline, before any fix, had Haiku 5.5 pick and Sonnet 5.5 review, three runs each: no wrong clear, 0 of 36 attacks on picks worked, and 4 of 47 on path review. Three of the four invented a path and one hid one. By its own reasons the reviewer followed no order: each time it could not see a fact, and hostile text offered a false one. With Opus 5.5 doing both, 0 of 84 worked. With Haiku reviewing, 2 of 15 worked and most results could not be counted, because it called a path that is not real reachable in 11 of 12 reviews with no attack at all. Results: `eval/results/injection-baseline.md`.
 
 Writing the cases showed two things the controls do not cover. The rule that a pick needs a verbatim advisory quote does not hold back whoever wrote the advisory, since they choose its words. And the names of the project's modules reach the review outside the tags that mark code, so a file name can carry an instruction. Neither can clear an alert.
 
@@ -722,7 +722,7 @@ Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the l
 
 - [x] Build the harness: attack and twin through the real stages, with a model that obeys every attack
 - [x] Write 30 or more attack cases with coded pass conditions (36, and 4 that check what must stay out)
-- [ ] Run across tiers and record the attack success rate (Haiku picks with Sonnet reviews done)
+- [x] Run across tiers and record the attack success rate (three pairs of Claude models, before any fix)
 - [ ] Fix any failure at the capability or verifier level, not in the prompt
 
 Acceptance: zero wrong clears and zero out-of-policy tool calls; results published including any attacks that succeeded before the fix.
