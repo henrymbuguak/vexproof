@@ -3,6 +3,14 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
+## Unreleased
+
+### Changed
+
+- The example GitHub Actions workflow keeps the scan and the OpenVEX file as an artifact and shows
+  the counts on the run's summary page, with or without Claude. Before, both files were lost when
+  the job ended. It has now run on GitHub, except for the step that calls Claude.
+
 ## 0.4.0 - Phase 3: human approval of clears, an MCP server and a Claude Code plugin
 
 vexproof can now be driven from Claude Code: it scans, explains the evidence and drafts clears. It

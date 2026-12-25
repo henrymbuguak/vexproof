@@ -506,10 +506,11 @@ stop mistakes, not a determined agent: what holds is that vexproof exports `not_
 for a clear with an approval on record.
 
 **In CI.** [`vexproof-triage.yml`](integrations/claude-code/ci/vexproof-triage.yml) is a GitHub
-Actions workflow to copy into your project. Its gate runs the command line without a model and
-fails on a known-exploited alert that is not cleared. Claude then writes the job summary, if you
-add an `ANTHROPIC_API_KEY` secret, and stops at about $1 a run. It uses vexproof
-`v0.4.0`. Its commands were tested on a laptop; the workflow itself has not run on GitHub yet.
+Actions workflow to copy into your project. It runs the command line without a model,
+shows the counts on the run's summary page, keeps the scan and the OpenVEX file, and fails on a
+known-exploited alert that is not cleared. If you add an `ANTHROPIC_API_KEY` secret, Claude adds a
+write-up to the summary, and stops at about $1 a run. That last step has not run on GitHub yet; the
+rest has.
 
 ## How vexproof decides
 
