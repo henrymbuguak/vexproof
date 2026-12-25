@@ -113,7 +113,7 @@ def test_constructors_and_inheritance(tmp_path: Path) -> None:
     assert index.registered("PIL.IcoPlugin", ["register_open"]) == {"PIL.IcoPlugin.IcoImageFile"}
 
 
-def test_callers_and_source(tmp_path: Path) -> None:
+def test_callers_and_lines(tmp_path: Path) -> None:
     _, index, _ = build(tmp_path)
     frame = index.scope(FRAME)
     assert frame
@@ -123,11 +123,6 @@ def test_callers_and_source(tmp_path: Path) -> None:
         ("shop.views.process", "possible"),
     }
     assert index.ambiguity(frame) == 1
-    source = index.source(FRAME)
-    assert source is not None
-    assert "def frame(self, idx):" in source
-    assert index.source("PIL.IcoPlugin") is None  # modules have no single source
-    assert index.source("no.such.function") is None
     assert index.line("PIL.ImageColor", 1) == "def getrgb(color):"
     assert index.line("PIL.ImageColor", 99) == ""
 

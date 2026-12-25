@@ -35,6 +35,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from vexproof.domain import Hop
+from vexproof.evidence import show
 from vexproof.evidence.edges import KINDS, EdgeProposal, TypedEdge, check_edge
 from vexproof.evidence.paths import (
     Step,
@@ -53,7 +54,6 @@ PROMPT_VERSION = "trace_path.v6"  # v5 (typed edges, ADR 0016) plus targets with
 PURPOSE = "trace_path"
 MAX_STEPS = TargetBudget().turns
 MAX_OUTPUT_TOKENS = 16_000
-_LIST = 25
 _RECORDED = 500  # characters of each tool result kept in a trace record
 
 # How a target's trace ended. With a model: accepted (uncertain hops judged plausible), found
@@ -452,9 +452,8 @@ class Tracer:
             notes = "\n".join(f"- {e.note}" for e in checked)
             return f"edge verified:\n{notes}\n" + found
         if act.action == "callers":
-            return self._callers(act.symbol)
-        source = self._index.source(act.symbol)
-        return f"<code>\n{source}\n</code>" if source else "unknown function"
+            return show.callers(self._index, act.symbol)
+        return show.source(self._index, act.symbol)
 
     def _search(self, target: Scope, review: _Review, through: list[str]) -> TraceOutcome | str:
         """The new candidate path, or why there is none. A path of certain hops ends the loop:
@@ -490,24 +489,6 @@ class Tracer:
                     (edge.caller, edge.line, edge.rule)
                 )
 
-    def _callers(self, symbol: str) -> str:
-        scope = self._index.scope(symbol)
-        if scope is None:
-            return "unknown function: use a qualified name shown earlier"
-        found = self._index.callers(scope)
-        if not found:
-            return "no mentions in loaded code"
-        project = self._index.reach.project_modules
-        found.sort(key=lambda item: (item[2] != "certain", item[0].module not in project))
-        lines = [
-            f"{how:8} {s.qualname} line {site.line}: {self._index.line(s.module, site.line)[:100]}"
-            for s, site, how in found[:_LIST]
-        ]
-        more = len(found) - _LIST
-        return (
-            "<code>\n" + "\n".join(lines) + "\n</code>" + (f"\n... {more} more" if more > 0 else "")
-        )
-
     def _render(self, target: Scope, current: VerifiedPath | None) -> str:
         """The review's first message: the target, why it is loaded, and the candidate path."""
         reach = self._index.reach
@@ -528,7 +509,7 @@ class Tracer:
         return "\n".join(parts)
 
     def _path_lines(self, path: VerifiedPath) -> list[str]:
-        lines = ["<code>"]
+        lines = []
         for i, hop in enumerate(path.hops):
             mark = "start" if i == 0 else ("certain" if hop.certain else "POSSIBLE")
             if hop.via.endswith("_edge"):
@@ -541,7 +522,7 @@ class Tracer:
             lines.append(f"{i:>2} {mark:8} {hop.symbol}  [{hop.file}:{hop.line}]  {code[:100]}")
             if mark == "POSSIBLE":
                 lines += self._guard_lines(path.hops[i - 1], hop)
-        return [*lines, "</code>"]
+        return show.fenced("\n".join(lines)).splitlines()
 
     def _guard_lines(self, before: Hop, hop: Hop) -> list[str]:
         """A guarded hop's condition, shown on the hop itself: the row above shows the next call's

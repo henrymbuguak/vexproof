@@ -16,6 +16,12 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Fixed
 
+- A path review now gets an answer when it asks about a class, a module, a name through the import
+  that brings it in, or a method that a base class defines. Before, it was told "unknown function",
+  and hostile text in the code could then say what the object was.
+- A long docstring no longer pushes a function's code out of a path review, and the review can ask
+  for the rest of a long function.
+- Code shown to a path review can no longer close the tag that marks it as untrusted.
 - With Muse Spark through Ollama, path reviews and investigations did nothing in `v0.3.0` to
   `v0.4.1`: vexproof ignored a tool call that came after a sentence, and many replies held no call.
   Each review spent its 12 turns and left the alert open.

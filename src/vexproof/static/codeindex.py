@@ -113,6 +113,7 @@ class ModuleCode:
     properties: dict[str, dict[str, str]] = field(default_factory=dict)
     # property setters: class dotted name -> {attribute: the method that runs when it is set}
     setters: dict[str, dict[str, str]] = field(default_factory=dict)
+    class_lines: dict[str, tuple[int, int]] = field(default_factory=dict)  # first and last line
 
 
 # -- parsing ------------------------------------------------------------------------------------
@@ -469,7 +470,9 @@ def _blocks(node: ast.If | ast.Try | ast.With) -> list[list[ast.stmt]]:
     return [node.body]
 
 
-def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleCode:
+def parse_module(  # noqa: PLR0915 - one pass that fills one record
+    module: str, text: str, *, is_package: bool = False
+) -> ModuleCode:
     lines = text.splitlines()
     try:
         with warnings.catch_warnings():
@@ -489,6 +492,7 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
     class_attrs: dict[str, dict[str, str]] = {}
     properties: dict[str, dict[str, str]] = {}
     setters: dict[str, dict[str, str]] = {}
+    class_lines: dict[str, tuple[int, int]] = {}
     defined = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
     facts: list[tuple[dict[str, dict[str, str]], Callable[[ast.ClassDef], dict[str, str]]]] = [
         (class_attrs, lambda node: _class_attrs(node, module, base_ctx, defined)),
@@ -503,6 +507,8 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
             if isinstance(node, ast.ClassDef):
                 dotted = f"{module}.{prefix}{node.name}"
                 classes[dotted] = [d for d in (_dotted(b, base_ctx) for b in node.bases) if d]
+                first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+                class_lines[dotted] = (first, node.end_lineno or node.lineno)
                 module_level.extend([*node.decorator_list, *node.bases, *node.keywords])
                 methods = [
                     n for n in node.body if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)
@@ -564,6 +570,7 @@ def parse_module(module: str, text: str, *, is_package: bool = False) -> ModuleC
         class_attrs,
         properties,
         setters,
+        class_lines,
     )
 
 
@@ -986,16 +993,28 @@ class CodeIndex:
             return 1  # reached by naming its class, which is distinctive
         return max(1, self._definitions.get(target.name, 1))
 
-    def source(self, qualname: str, max_lines: int = 80) -> str | None:
-        scope = self.scope(qualname)
-        code = self.code(scope.module) if scope else None
-        if scope is None or code is None or scope.kind == "module":
-            return None
-        end = min(scope.end, scope.start + max_lines - 1)
-        body = [f"{n:>5}  {code.lines[n - 1]}" for n in range(scope.start, end + 1)]
-        if end < scope.end:
-            body.append(f"      ... ({scope.end - end} more lines)")
-        return "\n".join(body)
+    def uses(self, cls: str) -> list[tuple[Scope, Site]]:
+        """(scope, site) for every place in reachable code that names the class `cls`."""
+        self._build()
+        found: dict[tuple[str, int], tuple[Scope, Site]] = {}
+        for qualname, site in self._by_name.get(cls.rpartition(".")[2], []):
+            scope = self.scope(qualname)
+            if scope is not None and site.ref and self.resolve(site.ref) == cls:
+                found.setdefault((qualname, site.line), (scope, site))
+        return [found[key] for key in sorted(found)]
+
+    def named(self, name: str) -> list[str]:
+        """Classes and functions in reachable code with this last name, in order."""
+        self._build()
+        dotted = f".{name}"
+        functions = (
+            q
+            for module in self.reach.reached
+            if (code := self.code(module))
+            for q, scope in code.scopes.items()
+            if scope.kind == "function"
+        )
+        return sorted({n for n in (*self._classes, *functions) if n.endswith(dotted)})
 
     def registered(self, module: str, kinds: Iterable[str]) -> set[str]:
         """Dotted names passed to `register_open(...)` etc. at the top level of `module`."""
