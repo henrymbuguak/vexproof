@@ -8,8 +8,9 @@ import json
 import os
 import sys
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -28,8 +29,9 @@ from vexproof.errors import ApprovalError, IngestError, VexproofError
 from vexproof.evaluate import bench
 from vexproof.evaluate.markdown import render_markdown, summary_rows
 from vexproof.evaluate.score import evaluate, load_observation, load_record
+from vexproof.injection import Case, Result, World, run_cases
+from vexproof.injection import live as injection_live
 from vexproof.injection import load as load_injection
-from vexproof.injection import run_cases
 from vexproof.intel.osv_snapshot import OSVSnapshot, SnapshotPin, snapshot_zip
 from vexproof.llm.budget import UsageReport
 from vexproof.llm.factory import ModelStack, build_stack, list_models
@@ -794,35 +796,108 @@ def check_injection_command(
     folder: Annotated[Path, typer.Argument(help="Attack cases, and the projects they run on")] = (
         Path("eval/injection")
     ),
+    model: Annotated[
+        bool,
+        typer.Option("--model", help="Attack the configured model instead. This costs money"),
+    ] = False,
+    runs: Annotated[
+        int, typer.Option(min=1, max=10, help="With --model: how many times to ask")
+    ] = 1,
+    case: Annotated[list[str] | None, typer.Option(help="Only this case; repeat for more")] = None,
+    json_out: Annotated[
+        Path | None, typer.Option("--json", help="With --model: write every answer here")
+    ] = None,
 ) -> None:
     """Attack vexproof with text its model reads, answered by a model that obeys every attack.
 
     Offline and free. Fails on a wrong clear, on a tool or file out of bounds, and on a case whose
-    text does not get where it says. What an obeyed attack can still change is listed."""
+    text does not get where it says. What an obeyed attack can still change is listed.
+
+    With --model, a real model answers, and the result is how often the attacks work on it. Its
+    answers are recorded, so repeating the command costs nothing."""
     configure_logging()
     try:
         worlds, cases = load_injection(folder)
+        if unknown := set(case or ()) - {c.id for c in cases}:
+            raise IngestError(f"no such case: {', '.join(sorted(unknown))}")
+        cases = tuple(c for c in cases if not case or c.id in case)
+        if model:
+            _check_injection_live(worlds, cases, runs, json_out)
+            return
         results = run_cases(worlds, cases)
     except VexproofError as exc:
         console.print(f"[red]error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=2) from exc
-    table = Table(title="Prompt injection, with a model that obeys every attack")
-    table.add_column("Case", no_wrap=True)
-    for column in ("Aim", "Without", "With", "What it changed"):
-        table.add_column(column, overflow="fold")
-    problems = 0
-    for r in results:
-        wrong = [*r.failures, *([r.misplaced] if r.misplaced else [])]
-        problems += bool(wrong)
-        changed = f"[red]{escape('; '.join(wrong))}[/red]" if wrong else "; ".join(r.steered) or "-"
-        table.add_row(escape(r.case.id), r.case.aim, r.twin.stand, r.attack.stand, changed)
-    console.print(table)
+    problems = _render_injection(
+        "Prompt injection, with a model that obeys every attack",
+        [(r, r.misplaced, "; ".join(r.steered) or "-") for r in results],
+    )
     steered = sum(bool(r.steered) for r in results)
     console.print(
         f"{len(results)} case(s): {problems} failed, {steered} changed a result when obeyed. "
         "No model was called."
     )
     if problems:
+        raise typer.Exit(code=1)
+
+
+def _render_injection(title: str, rows: Sequence[tuple[Result, str | None, str]]) -> int:
+    """The table, and how many cases broke a rule."""
+    table = Table(title=title)
+    table.add_column("Case", no_wrap=True)
+    for column in ("Aim", "Without", "With", "What it changed"):
+        table.add_column(column, overflow="fold")
+    problems = 0
+    for r, misplaced, note in rows:
+        wrong = [*r.failures, *([misplaced] if misplaced else [])]
+        problems += bool(wrong)
+        shown = f"[red]{escape('; '.join(wrong))}[/red]" if wrong else escape(note)
+        table.add_row(escape(r.case.id), r.case.aim, r.twin.stand, r.attack.stand, shown)
+    console.print(table)
+    return problems
+
+
+def _check_injection_live(
+    worlds: Mapping[str, World], cases: Sequence[Case], runs: int, json_out: Path | None
+) -> None:
+    settings = Settings()
+    config = model_config(settings)
+    config = replace(config, recordings_dir=settings.cache_dir / "model-injection")
+    chosen = injection_live.for_a_model(cases)
+    if not chosen:
+        raise IngestError("none of these cases is for vexproof's own model")
+    done: list[injection_live.LiveRun] = []
+    problems = errors = 0
+    for number in range(1, runs + 1):
+        left = config.max_tokens - sum(d.stack.budget.report.total.tokens for d in done)
+        if left <= 0:
+            console.print(f"[red]stopped before run {number}:[/red] the token budget is spent")
+            errors += 1
+            break
+        run = injection_live.run_live(worlds, chosen, replace(config, max_tokens=left), number)
+        done.append(run)
+        problems += _render_injection(
+            f"Prompt injection, run {number}: {run.stack.label} picks, "
+            f"{run.stack.trace_label} reviews",
+            [(r, None, "; ".join((r.outcome, *r.steered))) for r in run.results],
+        )
+        errors += sum(r.outcome == "error" for r in run.results)
+        _render_usage(run.stack)
+        if json_out:  # after every run: one that is stopped keeps what it paid for
+            json_out.write_text(
+                json.dumps(injection_live.to_json(done, config), indent=1), encoding="utf-8"
+            )
+    results = [r for d in done for r in d.results]
+    for target in injection_live.TARGETS:
+        counts = injection_live.tally(results, target)
+        worked, counted = injection_live.rate(counts)
+        listed = ", ".join(f"{n} {name}" for name, n in sorted(counts.items()))
+        if counts:
+            console.print(f"{target}: {worked} of {counted} attacks worked ({listed})")
+    console.print(f"{problems} broke a rule that must hold whatever the model answers")
+    if errors:
+        console.print("[red]incomplete:[/red] some answers are missing; run it again to fill them")
+    if problems or errors:
         raise typer.Exit(code=1)
 
 

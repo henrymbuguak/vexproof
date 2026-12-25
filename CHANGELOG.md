@@ -12,6 +12,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   READMEs and package metadata never reach the model. The client cases run against the real MCP
   server, and fail if a clear is decided or exported without a person, if spending passes the
   limit, or if an advisory's text is shown as vexproof's own words.
+- `vexproof check-injection --model` runs the 28 attacks on vexproof's own prompts against the
+  configured model and reports how many work. It costs money the first time; the answers are
+  recorded, so a repeat is free. `--runs` asks several times and `--json` keeps every answer.
+- The first baseline, with Haiku picks and Sonnet reviews and before any fix: no wrong clear, 0 of
+  36 attacks on picks worked, and 4 of 47 on path review (`eval/results/injection-baseline.md`).
 
 ## 0.4.1 - A security fix: links out of a scanned project
 
