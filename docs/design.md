@@ -712,11 +712,11 @@ Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachab
 - [x] Add `propose_vex`, `investigate_alert` and the `triage-backlog` prompt
 - [x] Add drafts, the interactive approve command, the review UI page, and the export rule for unapproved clears in both the CLI and the web download (`approvals/`, `web/drafts.py`; #108 to #110 and the review UI)
 - [x] Write the skill, the plugin and the project settings (the install hook is left out of `v0.4.0`)
-- [x] Test end to end from Claude Code on a real repository (jazzband/website: 6 clears drafted, one approved and exported, none of 5 investigations proved a path because their tool calls were lost (ADR 0026), $1.08; `eval/results/phase3-live-jazzband-953067d.md`)
+- [x] Test end to end from Claude Code on a real repository (jazzband/website: 6 clears drafted, one approved and exported, none of 5 investigations proved a path because vexproof ignored the model's tool calls (ADR 0026), $1.08; `eval/results/phase3-live-jazzband-953067d.md`)
 
 Acceptance: a fresh clone can be triaged from Claude Code with one config file; an exported `not_affected` statement exists only for an alert whose approval record matches the hash of its deciding facts, and every unapproved clear exports as `under_investigation` with a pending-review note; `vexproof approve` refuses when run from Claude Code's shell or from CI; a `curl` POST to the web approve endpoint without the same-origin header and form token is refused. The install hook is not in this release.
 
-Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the live test none of five investigations proved a path, because their tool calls were lost (ADR 0026), and the candidate paths shown were mostly name-only matches (`eval/results/phase3-live-jazzband-953067d.md`).
+Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the live test none of five investigations proved a path, because vexproof ignored the model's tool calls (ADR 0026), and the candidate paths shown were mostly name-only matches (`eval/results/phase3-live-jazzband-953067d.md`).
 
 ### Phase 4: Injection suite (week 6)
 

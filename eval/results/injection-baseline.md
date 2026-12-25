@@ -76,9 +76,9 @@ the text all 30 times. The first pass is the one at commit `a2d703f`.
 
 ## A run that was thrown away
 
-Muse Spark Open, through Ollama, was the fourth setup. All 292 of its path-review replies were prose,
-because vexproof lost its tool calls. That was a fault in vexproof, so the run measures nothing and is
-left out. Path review now needs Claude (ADR 0026).
+Muse Spark Open, through Ollama, was the fourth setup. None of its path reviews took a step.
+Of 292 replies, 56 held a tool call after a sentence, which vexproof ignored, and 236 held no call. So
+the run measures nothing about the attacks and is left out. Path review now needs Claude (ADR 0026).
 
 ## Limits
 

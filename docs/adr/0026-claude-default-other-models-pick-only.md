@@ -12,13 +12,25 @@ ADR 0014 gave path review native tools on Claude. For the OpenAI-compatible tran
 written into the system prompt, and the reply had to be a JSON object naming one. That was tested
 with a scripted model that always answered in that form, and marked as not checked live.
 
-On 25 December 2026 the injection suite ran on Muse Spark Open through Ollama. All 292 path-review
-replies were a sentence of prose. Offered real tools, the same model called them correctly. Told
-about tools in text, it appears to call its own, and the server drops the call: the replies used
-far more tokens than they showed. So each review spent its 12 turns without a step, and the alert
-stayed open. The five investigations of the live test on jazzband/website failed the same way: 96
-of 96 replies were prose. Releases `v0.3.0` to `v0.4.1` have the fault. Function picks do not use
-tools and are not affected, and no clear could come of it.
+On 25 December 2026 the injection suite ran on Muse Spark Open through Ollama, and no path review took
+a single step. The recorded replies show two causes:
+
+| Replies | Live test on jazzband/website | Injection suite |
+|---|---|---|
+| all | 96 | 292 |
+| a sentence, then a tool call as JSON | 91 (77 of them name the tool) | 56 |
+| no call in the text | 5 | 236 |
+
+vexproof read a reply only if all of it was JSON, so it dropped every call that followed a sentence.
+Why 236 replies held no call is not known. In a test with one request, the same model called tools
+correctly when it was offered real ones.
+
+Either way each review spent its 12 turns without a step, and the alert stayed open. That includes
+the five investigations of the live test. Releases `v0.3.0` to `v0.4.1` have the fault. Function
+picks do not use tools and are not affected, and no clear could come of it.
+
+*Corrected on 25 December 2026, after the decision: this section first said that every reply was
+prose and that the server dropped the calls.*
 
 ## Decision
 
@@ -35,6 +47,9 @@ tools and are not affected, and no clear could come of it.
 
 ## Alternatives
 
+- **Read the call that follows a sentence.** A small change, and enough for most of the live test's
+  replies. It does nothing for the 236 replies with no call, so reviews would still fail often on a
+  model the benchmark does not measure.
 - **Native tools for the OpenAI-compatible transport.** It would work for Muse Spark today. It also
   means a second tool protocol to test live on each server and model, for models the benchmark does
   not measure. Not now; nothing here prevents it.

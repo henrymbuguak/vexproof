@@ -600,7 +600,7 @@ def _tool_request() -> ModelRequest:
 
 @pytest.mark.parametrize("api", ["responses", "chat"])
 def test_meta_refuses_tools_instead_of_losing_the_calls(api: Api) -> None:
-    # Muse Spark answered tools described as text with calls of its own, which were lost
+    # tools described as text did not work: no path review on Muse Spark took a step (ADR 0026)
     meta, seen = _meta(api=api)
     with pytest.raises(ModelError, match="cannot call tools"):
         meta.complete(_tool_request())

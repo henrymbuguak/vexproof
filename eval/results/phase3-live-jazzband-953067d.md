@@ -3,10 +3,10 @@
 One unattended run of the Claude Code plugin on a real repository, to test the whole route: scan,
 read, investigate, propose, report, and a person's decision. One run is one data point.
 
-> **Correction, later the same day:** the investigations failed because of a fault in vexproof. All 96
-> of Muse Spark's replies were prose, because its tool calls were lost, so no investigation took a
-> single step (ADR 0026). "0 of 5" says nothing about what an investigation can prove, and the
-> leads came from vexproof's own search by name. The text below is as first written.
+> **Correction, later the same day:** the investigations failed because of a fault in vexproof. In 91
+> of Muse Spark's 96 replies a tool call followed a short sentence, and vexproof read a reply only if
+> all of it was JSON. So no investigation took a single step (ADR 0026). "0 of 5" says nothing about
+> what an investigation can prove, and the leads came from vexproof's own search by name. The text below is as first written.
 
 - **Project:** [jazzband/website](https://github.com/jazzband/website) at `953067d` (2 June 2025), a
   Flask site. It is not in the benchmark, so nothing here has a label to score against.
