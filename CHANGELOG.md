@@ -11,6 +11,12 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   the counts on the run's summary page, with or without Claude. Before, both files were lost when
   the job ended. It has now run on GitHub, except for the step that calls Claude.
 
+### Fixed
+
+- Two scans of the same code write the same notes. The reasons behind a reviewed call path, and the
+  view named for a handler that several Django views share, could change from run to run. No verdict
+  depended on them.
+
 ## 0.4.0 - Phase 3: human approval of clears, an MCP server and a Claude Code plugin
 
 vexproof can now be driven from Claude Code: it scans, explains the evidence and drafts clears. It

@@ -49,7 +49,7 @@ SERVER_ENTRIES = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, order=True)  # sorted on every field: a tie would leave the order to chance
 class Route:
     caller: str  # project module that registers the model
     line: int
@@ -241,7 +241,7 @@ def admin_upload_routes(index: CodeIndex) -> list[Route]:
                     ),
                 )
             )
-    return sorted(set(routes), key=lambda r: (r.caller, r.line, r.callee))
+    return sorted(set(routes))
 
 
 DJANGO_VIEW = "django.views.generic.base.View"
@@ -333,4 +333,4 @@ def view_routes(index: CodeIndex) -> list[Route]:
                             view=view,
                         )
                     )
-    return sorted(routes, key=lambda r: (r.caller, r.line, r.callee))
+    return sorted(routes)

@@ -45,6 +45,10 @@ The saved scans of both releases were compared field by field. All 776 verdicts,
 review outcomes are the same. What differs:
 
 - **EPSS scores and percentiles**, which are looked up on the day of the scan.
-- **Five notes** on reachable alerts (two on djangogirls, three on healthchecks). Each quotes a
-  model's reason for an uncertain hop, and now quotes a different earlier review. The hops and the
-  verdicts are the same. The cause was not traced.
+- **Five notes** on reachable alerts (two on djangogirls, three on healthchecks). Four list the
+  same reasons in a different order. The fifth names a different one of several Django views that
+  share a handler. Both came from Python sets, whose order changes from run to run, in code that
+  `v0.3.0` already had. The hops and the verdicts are the same.
+
+*Corrected on 25 December 2026:* this file first said that the five notes quoted a different
+earlier review and that the cause was not traced. The order is fixed after `v0.4.0`.

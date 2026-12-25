@@ -6,8 +6,9 @@ import pytest
 
 from tests.codebase import FRAME, build
 from tests.llm_fakes import Reply, ScriptedTransport, scripted_stack, tool_reply
-from vexproof.evidence.paths import registry_edges
-from vexproof.evidence.trace import MAX_STEPS, PROMPT_VERSION, Tracer
+from vexproof.domain import Hop
+from vexproof.evidence.paths import VerifiedPath, registry_edges
+from vexproof.evidence.trace import MAX_STEPS, PROMPT_VERSION, Tracer, _uncertain
 from vexproof.llm.recording import Mode
 from vexproof.llm.types import BudgetExceededError, ModelError, ModelRequest, ModelResponse
 from vexproof.static.codeindex import CodeIndex
@@ -267,6 +268,15 @@ def test_an_approved_hop_is_reused_by_later_paths(tmp_path: Path) -> None:
     assert second.note.startswith("its uncertain hops were judged plausible in an earlier review")
     assert second.note.endswith("process gets IcoFile objects")
     assert len(live.requests) == 1  # no second review
+
+
+def test_uncertain_hops_keep_the_order_of_the_path() -> None:
+    """Their reasons go into the alert's note, so the same scan must list them the same way."""
+    names = [f"m.f{n}" for n in (3, 9, 1, 7, 5, 8, 2, 6, 4)]
+    hops = tuple(
+        Hop(file="m.py", line=i + 1, symbol=n, certain=i == 0) for i, n in enumerate(names)
+    )
+    assert [callee for _, _, callee in _uncertain(VerifiedPath(hops))] == names[1:]
 
 
 def test_avoids_accumulate_during_a_review(loose_index: CodeIndex, tmp_path: Path) -> None:

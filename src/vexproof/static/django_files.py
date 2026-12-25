@@ -78,7 +78,7 @@ def admin_save_routes(index: CodeIndex, models: set[str]) -> list[Route]:
                     view=model,
                 )
             )
-    return sorted(routes, key=lambda r: (r.caller, r.line, r.callee))
+    return sorted(routes)
 
 
 def _model_forms(index: CodeIndex, models: set[str]) -> dict[str, str]:

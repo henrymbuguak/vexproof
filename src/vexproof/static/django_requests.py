@@ -170,4 +170,4 @@ def request_routes(index: CodeIndex) -> list[Route]:
                         view=cls,
                     )
                 )
-    return sorted(routes, key=lambda r: (r.caller, r.line, r.callee, r.view))
+    return sorted(routes)

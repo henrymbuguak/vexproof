@@ -227,8 +227,9 @@ SEND_MAIL = "django.contrib.auth.forms.PasswordResetForm.send_mail"
 POST = "django.views.generic.edit.ProcessFormView.post"
 
 
-def _views_index(tmp_path: Path, urls: str) -> CodeIndex:
-    library = {**LIBRARY, **DJANGO, **VIEWS, "django/contrib/auth/forms.py": RESET_FORMS}
+def _views_index(tmp_path: Path, urls: str, more: dict[str, str] | None = None) -> CodeIndex:
+    forms = {"django/contrib/auth/forms.py": RESET_FORMS}
+    library = {**LIBRARY, **DJANGO, **VIEWS, **forms, **(more or {})}
     project = {**PROJECT, **SHOP, "shop/urls.py": urls}
     return build(tmp_path, library=library, project=project)[1]
 
@@ -270,6 +271,24 @@ def test_a_library_view_mounted_with_as_view_is_routed(tmp_path: Path) -> None:
     assert [(r.line, r.callee) for r in view_routes(index)] == [
         (4, "django.views.generic.edit.ProcessFormView.get"), (4, POST)
     ]  # fmt: skip
+
+
+def test_views_that_share_a_handler_keep_one_order(tmp_path: Path) -> None:
+    """The last of them names the route in the alert's note, so ties must not depend on chance."""
+    from vexproof.static.django_routes import view_routes
+
+    names = ["Epsilon", "Beta", "Zeta", "Alpha", "Delta", "Gamma"]
+    views = "from django.views.generic.edit import FormView\n" + "".join(
+        f"\n\nclass {n}(FormView):\n    pass\n" for n in names
+    )
+    index = _views_index(
+        tmp_path,
+        "from django.urls import path\nfrom django.contrib.auth import extra\n\n"
+        "urlpatterns = [" + ", ".join(f'path("{n}/", extra.{n}.as_view())' for n in names) + "]\n",
+        {"django/contrib/auth/extra.py": views},
+    )
+    shared = [r.view for r in view_routes(index) if r.callee == POST]
+    assert shared == [f"django.contrib.auth.extra.{n}" for n in sorted(names)]
 
 
 def test_project_handlers_and_unmounted_views_get_no_route(tmp_path: Path) -> None:
