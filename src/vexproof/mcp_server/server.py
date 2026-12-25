@@ -8,6 +8,7 @@ a draft that a person decides.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
@@ -38,7 +39,7 @@ from vexproof.service import (
 INSTRUCTIONS = """\
 vexproof finds which of a Python project's dependency alerts can reach its code, with evidence.
 
-Start with scan_project, poll scan_status until it is done, then read alerts most urgent first
+Start with scan_project, repeat scan_status until it is done, then read alerts most urgent first
 with list_alerts, get_alert and explain_evidence. investigate_alert asks a model about one open
 alert, and propose_vex drafts one clear for a person to review.
 
@@ -193,9 +194,18 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
         return {"scan_id": job.id, "state": job.state, "next": "poll scan_status"}
 
     @server.tool(annotations=READ)
-    def scan_status(scan_id: ScanId) -> dict[str, Any]:
-        """How far a scan is; once it is done, its counts by verdict."""
+    def scan_status(
+        scan_id: ScanId,
+        wait: Annotated[
+            int, Field(ge=0, le=30, description="Seconds to wait for the scan to finish")
+        ] = 20,
+    ) -> dict[str, Any]:
+        """How far a scan is; once it is done, its counts by verdict. It answers when the scan
+        finishes or after `wait` seconds, so call it again at once while the scan runs."""
+        deadline = time.monotonic() + wait
         job = store.get(scan_id)
+        while job and job.state in {"queued", "running"} and time.monotonic() < deadline:
+            time.sleep(0.1)  # a client may have no way to wait between calls
         if job is None:
             raise ToolError(f"there is no scan {views.clean(scan_id, 40)}; run scan_project")
         status: dict[str, Any] = {"scan_id": job.id, "state": job.state}

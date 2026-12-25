@@ -391,11 +391,12 @@ An agent with a shell, running as the same user, can do anything that user can, 
 
 **Claude Code integration**
 
-- **`.mcp.json`** in the repo registers the server for the project.
+- **`.mcp.json`** in the repo registers the server for anyone who opens a clone of vexproof.
+- **Plugin** (`integrations/claude-code/`, listed in the repo's own `.claude-plugin/marketplace.json`): the server and the skill together, for use in any other project. It asks for the vexproof folder and always runs the server there. Settings are read from the working folder, so a server started inside a scanned project would trust that project's `.env` and its approvals file.
 - **Skill `triage-dependency-alerts`**: instructions for running a scan, investigating open alerts in severity order, and presenting drafts for approval. It tells Claude to treat advisory text as data.
 - **PreToolUse hook on Bash** (not in `v0.4.0`; which repository it belongs in is an open question): a script inspects the command, and when it matches `pip install`, `uv add` or `poetry add` it checks the package against OSV, and against an approved-package registry only if one is configured (the governed dependency pipeline is one such registry; without one the hook checks OSV alone). The hook is optional and does not gate any release. It blocks only when a configured registry does not know the package name, or the package has a reachable alert of high or critical severity; with no registry configured, an unknown name never blocks. Open alerts and lower severities produce a warning that is added to Claude's context, and the install proceeds.
-- **Permissions**: the project settings allow the vexproof MCP tools and deny the approve command in every spelling an agent might use (vexproof approve, uv run vexproof approve, python -m vexproof approve) and any curl or wget request to the review UI's approve URL. This is a guard against mistakes, not a boundary; the export rule above is what keeps unapproved clears out of VEX output.
-- **Headless mode** in CI: `claude -p` with the skill runs the scan on pull requests and posts the summary. The CI gate itself calls the CLI directly and does not depend on a model.
+- **Permissions**: the project settings (`.claude/settings.json`) allow the vexproof tools that read and propose, and deny the approve and reject commands in the spellings an agent is likely to use (vexproof approve, uv run vexproof approve, python -m vexproof approve), any curl or wget request to the review UI's approve and reject URLs, and edits to the approvals folder. Starting a scan or an investigation still asks, because either can spend money. Claude Code's plugin documentation describes no way to ship deny rules in a plugin, so other projects copy them. This is a guard against mistakes, not a boundary; the export rule above is what keeps unapproved clears out of VEX output.
+- **Headless mode** in CI (`integrations/claude-code/ci/vexproof-triage.yml`): `claude -p` with the skill runs the scan on pull requests and writes the job summary, with no tools except vexproof's and no write access to the repository. The CI gate itself calls the CLI directly and does not depend on a model.
 
 Check hook input format and exit-code semantics against the current [Claude Code docs](https://docs.claude.com) before implementing.
 
@@ -562,7 +563,9 @@ src/vexproof/
   evaluate/         score.py, markdown.py, plus bench.py and injection/ (new)
   cli.py            existing commands, plus investigate, approve, trace, bench
 integrations/claude-code/
-  .mcp.json, skills/triage-dependency-alerts/SKILL.md, hooks/check_install.py
+  .claude-plugin/plugin.json, .mcp.json, skills/triage-dependency-alerts/SKILL.md,
+  ci/vexproof-triage.yml (an example to copy)
+.claude-plugin/marketplace.json, .mcp.json, .claude/settings.json
 eval/               gold/, observed/, results/ (the harness and workloads live in the dataset)
 docs/adr/           0013 onwards for each decision in this doc
 ```
@@ -696,7 +699,7 @@ Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachab
 - [x] Build the FastMCP server with the five scan and read tools and two resources (`mcp_server/`)
 - [x] Add `propose_vex`, `investigate_alert` and the `triage-backlog` prompt
 - [x] Add drafts, the interactive approve command, the review UI page, and the export rule for unapproved clears in both the CLI and the web download (`approvals/`, `web/drafts.py`; #108 to #110 and the review UI)
-- [ ] Write the skill, the plugin and the project settings (the install hook is left out of `v0.4.0`)
+- [x] Write the skill, the plugin and the project settings (the install hook is left out of `v0.4.0`)
 - [ ] Test end to end from Claude Code on a real repository
 
 Acceptance: a fresh clone can be triaged from Claude Code with one config file; an exported `not_affected` statement exists only for an alert whose approval record matches the hash of its deciding facts, and every unapproved clear exports as `under_investigation` with a pending-review note; `vexproof approve` refuses when run from Claude Code's shell or from CI; a `curl` POST to the web approve endpoint without the same-origin header and form token is refused. The install hook is not in this release.

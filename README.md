@@ -47,7 +47,7 @@ uv run vexproof serve      # open http://127.0.0.1:8000 and choose Demo result
 
 ---
 
-## Status on `develop` (24 December 2026)
+## Status on `develop` (25 December 2026)
 
 The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0025. Muse Spark stays the
 default model until the benchmark compares it with Claude, and no clear ever depends on a model
@@ -59,7 +59,7 @@ default model until the benchmark compares it with Claude, and no clear ever dep
 | 1a: Make clears scale, soundly | **Complete** (21 November). 44 clears on four Django projects, each checked against an import sweep of the running project; nested requirements files; the false-clear target set |
 | 1: Public benchmark | **Complete** (9 December). [py-reachability-bench `v0.1.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.1.0): 42 pinned projects (6 tuning; 36 held-out, 25 of them chosen by a frozen rule), a tracing harness with a production-shaped workload per tuning project, a sealed held-out protocol, and 357 advisory labels on three tuning projects, each confirmed by a second method. `vexproof bench` scores clears against both the runs and the labels |
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
-| 3: MCP server and Claude Code integration | In progress: human approval of clears ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)) and the [MCP server](#8-use-it-from-claude-code-optional) are in; the Claude Code plugin is next |
+| 3: MCP server and Claude Code integration | In progress: human approval of clears ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)), and the MCP server and [Claude Code plugin](#8-use-it-from-claude-code-optional) are in; an end-to-end test on a real repository is next |
 | 4: Prompt-injection test suite | Planned |
 | 5: Release | Planned |
 
@@ -457,20 +457,30 @@ on `localhost`, the container reaches it on your computer automatically.
 
 ### 8. Use it from Claude Code (optional)
 
-`vexproof mcp` serves scans and their evidence over the Model Context Protocol (MCP). Register it
-once, from this folder:
+vexproof comes with a Claude Code plugin: an MCP (Model Context Protocol) server for scans and
+their evidence, and a skill that teaches Claude how to triage with them. Install it once, from
+this folder:
 
 ```bash
-claude mcp add --scope user vexproof -- uv run --directory "$PWD" --extra mcp vexproof mcp
+claude plugin install vexproof --marketplace "$PWD" --config vexproof_dir="$PWD"
 ```
 
-Then open Claude Code in any Python project and ask, for example, "scan this project with
-vexproof and explain the most urgent alerts".
+Then open Claude Code in any Python project and ask "which of this project's dependency alerts
+matter?", or type `/vexproof:triage-dependency-alerts`. The server runs from this folder, so it
+uses the `.env` and the approvals here, never those of the project it scans.
+
+- **To triage only from this folder**, install nothing: open Claude Code here and accept the
+  `vexproof` server in `.mcp.json`. The skill is then `/triage-dependency-alerts`.
+- **The first start can be slow.** If Claude Code says the server failed, run `uv sync --locked
+  --all-groups` here, then reconnect it from `/mcp`.
+- **If you registered the server by hand before**, remove it with
+  `claude mcp remove --scope user vexproof`, or Claude sees every tool twice.
+- **Other MCP clients** can run `uv run --directory <this folder> --extra mcp vexproof mcp`.
 
 | Tool | What it does |
 | --- | --- |
 | `scan_project` | Starts a scan of a folder, or of a GitHub repository at a commit |
-| `scan_status` | Reports progress, then counts by verdict |
+| `scan_status` | Waits briefly and reports progress, then counts by verdict |
 | `list_alerts` | Lists alerts, most urgent first, by verdict, package or severity |
 | `get_alert`, `explain_evidence` | Show one alert, and why it has its verdict |
 | `investigate_alert` | Asks a model to look for a call path to one open alert. This costs money |
@@ -487,6 +497,19 @@ it, propose. In Claude Code, type `/` and look for it under vexproof.
 - No tool approves a clear. You do that yourself, in your own terminal or on the web app's
   Reviews page.
 - The web app opens the same scans, at `/scans/<scan id>`.
+
+**Keep approvals yours.** The approve and reject commands refuse to run inside Claude Code. This
+repository's [`.claude/settings.json`](.claude/settings.json) also denies them, along with
+requests to the web app's approve and reject addresses. A plugin does not bring such rules with it, so
+copy the `deny` list into your own `~/.claude/settings.json` to have it everywhere. These rules
+stop mistakes, not a determined agent: what holds is that vexproof exports `not_affected` only
+for a clear with an approval on record.
+
+**In CI.** [`vexproof-triage.yml`](integrations/claude-code/ci/vexproof-triage.yml) is a GitHub
+Actions workflow to copy into your project. Its gate runs the command line without a model and
+fails on a known-exploited alert that is not cleared. Claude then writes the job summary, if you
+add an `ANTHROPIC_API_KEY` secret, and stops at about $1 a run. It needs vexproof `v0.4.0`, which
+is not released yet.
 
 ## How vexproof decides
 
@@ -643,9 +666,10 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
 | `src/vexproof/report/` | Priority, upgrade plan, OpenVEX and HTML |
 | `src/vexproof/web/` | The web app |
 | `src/vexproof/mcp_server/` | The MCP server for Claude Code and other clients |
+| `integrations/claude-code/` | The Claude Code plugin: server, triage skill, CI example |
 | `src/vexproof/evaluate/`, `eval/` | The evaluation: workloads, observations, gold answers, results |
-| `docs/adr/`, `docs/design.md` | 22 architecture decision records; the upgrade design and plan |
-| `tests/` | 457 offline tests on synthetic fixtures |
+| `docs/adr/`, `docs/design.md` | 25 architecture decision records; the upgrade design and plan |
+| `tests/` | 813 offline tests on synthetic fixtures |
 
 ## Development
 

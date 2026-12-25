@@ -1,0 +1,19 @@
+{
+  "name": "vexproof",
+  "displayName": "vexproof",
+  "version": "0.3.0",
+  "description": "Find which dependency alerts reach your code, with evidence. Clears wait for your approval.",
+  "author": { "name": "Henry Mbugua" },
+  "homepage": "https://github.com/henrymbuguak/vexproof",
+  "repository": "https://github.com/henrymbuguak/vexproof",
+  "license": "MIT",
+  "keywords": ["security", "vulnerabilities", "python", "openvex"],
+  "userConfig": {
+    "vexproof_dir": {
+      "type": "directory",
+      "title": "vexproof folder",
+      "description": "Where you cloned vexproof. The server runs from there, with its locked dependencies, its .env and its approvals.",
+      "required": true
+    }
+  }
+}
