@@ -3,7 +3,10 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
-## Unreleased
+## 0.4.1 - A security fix: links out of a scanned project
+
+Upgrade if you scan repositories you do not trust. This release comes before the end of Phase 4
+because the bug is in the published versions.
 
 ### Security
 
@@ -30,6 +33,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - Two scans of the same code write the same notes. The reasons behind a reviewed call path, and the
   view named for a handler that several Django views share, could change from run to run. No verdict
   depended on them.
+
+### Measured
+
+- No verdict on the six tuning projects changes, so the figures are those of 0.4.0
+  (`eval/results/tuning-1be6505.md`).
 
 ## 0.4.0 - Phase 3: human approval of clears, an MCP server and a Claude Code plugin
 
