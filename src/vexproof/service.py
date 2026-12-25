@@ -12,10 +12,12 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from vexproof.approvals.facts import DecidingFacts, deciding_facts
-from vexproof.approvals.store import Draft, open_store
+from vexproof.approvals.store import Draft as Draft  # noqa: PLC0414 - exported for callers
+from vexproof.approvals.store import open_store
 from vexproof.config import Settings
-from vexproof.domain import Finding, Verdict
-from vexproof.errors import ApprovalError
+from vexproof.domain import Finding, Package, Verdict
+from vexproof.errors import ApprovalError, InvestigationError
+from vexproof.evidence.trace import Learned, TraceRecord
 from vexproof.ingest.project import github_id, project_id
 from vexproof.ingest.python import commit_cutoff
 from vexproof.ingest.repo import checkout
@@ -29,7 +31,10 @@ from vexproof.pipeline import (
     Analyzers,
     IntelConfig,
     ScanResult,
+    can_investigate,
+    investigate,
     level_counts,
+    module_closure,
     scan,
     selection_counts,
     verdict_counts,
@@ -38,6 +43,8 @@ from vexproof.sources.git import GitFixFetcher
 from vexproof.sources.pypi import PyPIClient
 from vexproof.sources.pypi_index import PyPIIndex
 from vexproof.sources.store import SourceStore
+from vexproof.static.modules import ModuleReach
+from vexproof.static.project import code_digest
 
 Progress = Callable[[str], None]
 
@@ -156,6 +163,7 @@ def run_scan(
         repo_path = Path(request.target).resolve()
         if not repo_path.is_dir():
             raise ValueError(f"{request.target} is not a directory")
+    code = code_digest(repo_path)  # before the scan: an edit made while it runs must show
     config = model_config(settings)
     use_model = request.model if request.model is not None else config.ready
     stack = build_stack(config) if use_model and request.analysis else None
@@ -164,20 +172,7 @@ def run_scan(
         with make_client(settings.user_agent, settings.http_timeout_s) as client:
             http = JsonHttp(client, cache)
             index = _index(settings, http, client, repo_path) if settings.resolve else None
-            analyzers = (
-                Analyzers(
-                    store=SourceStore(
-                        settings.cache_dir,
-                        PyPIClient(
-                            http, client, settings.pypi_url, settings.max_download_mb * 10**6
-                        ),
-                    ),
-                    fetcher=GitFixFetcher(settings.cache_dir),
-                    workers=settings.workers,
-                )
-                if request.analysis
-                else None
-            )
+            analyzers = _analyzers(settings, http, client) if request.analysis else None
             result = scan(
                 repo_path,
                 http=http,
@@ -199,8 +194,78 @@ def run_scan(
             )
     finally:
         cache.close()
-    result = replace(result, project=project_id(request.target, repo_path))
+    result = replace(result, project=project_id(request.target, repo_path), code_digest=code)
     return ScanOutcome(result=result, stack=stack, usage=usage(stack))
+
+
+def _analyzers(settings: Settings, http: JsonHttp, client: httpx.Client) -> Analyzers:
+    pypi = PyPIClient(http, client, settings.pypi_url, settings.max_download_mb * 10**6)
+    return Analyzers(
+        store=SourceStore(settings.cache_dir, pypi),
+        fetcher=GitFixFetcher(settings.cache_dir),
+        workers=settings.workers,
+    )
+
+
+@dataclass(frozen=True)
+class InvestigationCase:
+    """One open alert with the code its scan read, ready for a model. No model was called yet."""
+
+    finding: Finding
+    reach: ModuleReach
+    learned: Learned
+
+
+@dataclass(frozen=True)
+class Investigation:
+    finding: Finding  # as it stands after this; the scan's own record is not touched
+    traces: tuple[TraceRecord, ...]
+    usage: dict[str, object] | None
+
+
+def investigation_refused(finding: Finding) -> str | None:
+    """Why a model could not help with this alert, or None if it might."""
+    if finding.verdict is not None:
+        return f"{finding.id} is already decided: only an open alert can be investigated"
+    if not can_investigate(finding):
+        return f"{finding.id} has no changed Python function to trace, so a model cannot help"
+    return None
+
+
+def open_case(
+    settings: Settings, document: Mapping[str, Any], finding: Finding, workspace: Path
+) -> InvestigationCase:
+    """Read the scanned code again: the same commit, or a folder that has not changed since."""
+    if refused := investigation_refused(finding):
+        raise InvestigationError(refused)
+    source = str(document.get("source") or "")
+    scanned = document.get("code")
+    if source.startswith("https://"):
+        repo = checkout(source, str(document.get("commit") or ""), workspace).path
+    else:
+        repo = Path(source)
+        if not scanned:
+            raise InvestigationError("this scan did not record its code; scan again first")
+    if not repo.is_dir() or (scanned and scanned != code_digest(repo)):
+        raise InvestigationError("the project's code changed since this scan; scan again first")
+    packages = [Package.model_validate(p) for p in document.get("packages") or ()]
+    blockers = (document.get("inventory") or {}).get("blockers") or ()
+    cache = Cache(settings.cache_dir / "http.sqlite3")
+    try:
+        with make_client(settings.user_agent, settings.http_timeout_s) as client:
+            analyzers = _analyzers(settings, JsonHttp(client, cache), client)
+            reach = module_closure(repo, packages, analyzers, blockers)
+    finally:
+        cache.close()
+    return InvestigationCase(finding, reach, Learned.from_json(document.get("traces") or {}))
+
+
+def run_investigation(settings: Settings, case: InvestigationCase) -> Investigation:
+    """Its requests are recorded apart from the scans', so a replay of a scan never sees them."""
+    config = model_config(settings)
+    stack = build_stack(replace(config, recordings_dir=settings.cache_dir / "model-investigations"))
+    finding, traces = investigate(case.finding, case.reach, stack, case.learned)
+    return Investigation(finding, traces, usage(stack))
 
 
 def _index(settings: Settings, http: JsonHttp, client: httpx.Client, repo: Path) -> PyPIIndex:
@@ -225,6 +290,7 @@ def payload(result: ScanResult, usage: dict[str, object] | None = None) -> dict[
         "source": result.source,
         "commit": result.commit,
         "project": result.project,
+        "code": result.code_digest,
         "timings_s": {k: round(v, 2) for k, v in result.timings_s.items()},
         "model": usage,
         "closure": None
@@ -302,6 +368,7 @@ def _traces(result: ScanResult) -> dict[str, Any]:
     return {
         "stops": dict(sorted(stops.items())),
         "records": [record.to_json() for record in result.traces],
+        **result.learned.to_json(),
     }
 
 

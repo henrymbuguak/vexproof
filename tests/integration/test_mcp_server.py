@@ -20,6 +20,7 @@ from vexproof import cli
 from vexproof.approvals.store import open_store
 from vexproof.config import Settings
 from vexproof.domain import Finding
+from vexproof.errors import VexproofError
 from vexproof.jobs import Job, Runner
 from vexproof.mcp_server import server as mcp
 from vexproof.mcp_server.spend import SpendLimit
@@ -28,6 +29,7 @@ DEMO: dict[str, Any] = json.loads(Path("examples/demo/findings.json").read_text(
 CLEAR = next(f for f in DEMO["findings"] if f["verdict"] == "not_affected")
 REACHABLE = next(f for f in DEMO["findings"] if f["verdict"] == "affected")
 OPEN = next(f for f in DEMO["findings"] if f["verdict"] is None)
+WRITE_TOOLS = {"scan_project", "investigate_alert", "propose_vex"}
 READ_TOOLS = {"scan_status", "list_alerts", "get_alert", "explain_evidence"}
 SCAN_ID = "0123456789ab"
 
@@ -91,7 +93,7 @@ def demo(settings: Settings) -> Session:
     return session(settings)
 
 
-def test_the_surface_is_reading_and_scanning_only(demo: Session) -> None:
+def test_the_surface_reads_and_proposes_only(demo: Session) -> None:
     async def use(client: Client[Any]) -> tuple[Any, Any, Any]:
         return (
             await client.list_tools(),
@@ -100,7 +102,7 @@ def test_the_surface_is_reading_and_scanning_only(demo: Session) -> None:
         )
 
     tools, templates, started = demo.run(use)
-    assert {t.name for t in tools} == READ_TOOLS | {"scan_project"}
+    assert {t.name for t in tools} == READ_TOOLS | WRITE_TOOLS
     assert {t.name for t in tools if t.annotations.read_only_hint} == READ_TOOLS
     assert len(templates) == 2
     assert "cannot approve" in (started or "")
@@ -306,7 +308,9 @@ def test_the_spending_limit_covers_every_scan_together(
     def fake(scoped: Settings, request: Any, progress: Any) -> Any:
         assert request.model is True
         caps.append(scoped.model_max_tokens)
-        assert spend.left == 0  # nothing else can spend it meanwhile
+        assert not spend.used_up  # held, not spent
+        with pytest.raises(VexproofError, match="used up"), spend.hold():
+            pass  # nothing else can spend it meanwhile
         return type("Outcome", (), {"result": None, "usage": used[len(caps) - 1]})()
 
     monkeypatch.setattr(mcp, "run_scan", fake)
@@ -323,10 +327,13 @@ def test_the_spending_limit_covers_every_scan_together(
         raise RuntimeError("connection lost")
 
     monkeypatch.setattr(mcp, "run_scan", broken)
-    lost = SpendLimit(1000)
-    with pytest.raises(RuntimeError):
-        mcp.default_runner(settings, lost)(job, lambda _: None)
-    assert lost.left == 0  # what it spent is unknown, so all of it counts
+    for stage, spent in (("ingest", False), ("select", True)):
+        limit = SpendLimit(1000)
+        failing = Job(id="j", target=".", commit="", use_model=True, started={stage: 1.0})
+        with pytest.raises(RuntimeError):
+            mcp.default_runner(settings, limit)(failing, lambda _: None)
+        # once the model may have been called, what it spent is unknown, so all of it counts
+        assert limit.used_up is spent
 
 
 def test_a_model_scan_is_refused_once_the_limit_is_used(
@@ -348,6 +355,38 @@ def test_a_model_scan_is_refused_once_the_limit_is_used(
     assert opened.wait(first["scan_id"])["state"] == "done"
     with pytest.raises(ToolError, match="VEXPROOF_MCP_MAX_TOKENS"):
         opened.call("scan_project", path=str(tmp_path), use_model=True)
+
+
+def test_a_clear_is_proposed_once_and_a_rejection_stands(demo: Session, settings: Settings) -> None:
+    first = demo.call("propose_vex", scan_id=SCAN_ID, alert_id=CLEAR["id"])
+    assert first["status"] == "pending_review"
+    assert first["for_the_user"] == f"vexproof approve {first['draft_id']}"
+    assert first["covers"]["modules_never_loaded"] == ["django.contrib.admindocs.views"]
+    assert demo.call("propose_vex", scan_id=SCAN_ID, alert_id=CLEAR["id"]) == first
+    status = demo.call("scan_status", scan_id=SCAN_ID)
+    assert status["clears"]["approved_by_a_person"] == 0  # a draft approves nothing
+    report = demo.read(f"vexproof://scan/{SCAN_ID}/report")
+    assert "not_affected" not in report["openvex_statuses"]
+    for alert in (OPEN, REACHABLE):
+        with pytest.raises(ToolError, match="only a not_affected alert"):
+            demo.call("propose_vex", scan_id=SCAN_ID, alert_id=alert["id"])
+    with open_store(settings.approvals_path) as store:
+        store.reject(first["draft_id"], reviewer="Ada", channel="terminal", reason="loaded by cron")
+    with pytest.raises(ToolError, match="a person rejected this clear"):
+        demo.call("propose_vex", scan_id=SCAN_ID, alert_id=CLEAR["id"])
+
+
+def test_the_triage_prompt_spends_only_when_allowed(demo: Session) -> None:
+    def text(**arguments: Any) -> str:
+        async def use(client: Client[Any]) -> str:
+            found: Any = await client.get_prompt("triage-backlog", arguments)
+            return str(found.messages[0].content.text)
+
+        return demo.run(use)
+
+    assert "/work/shop" in text(path="/work/shop")
+    assert "Do not call investigate_alert" in text(path="/work/shop")
+    assert "one at a time, five at most" in text(path="/work/shop", use_model="true")
 
 
 def test_over_stdio_only_the_protocol_reaches_stdout(settings: Settings, tmp_path: Path) -> None:

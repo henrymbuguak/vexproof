@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -66,6 +67,17 @@ def python_files(root: Path) -> list[PurePosixPath]:
             if f.endswith(".py")
         ]
     return [PurePosixPath(*p.parts) for p in found]
+
+
+def code_digest(root: Path) -> str:
+    """Changes when any production Python file does: what a scan's line numbers rest on."""
+    digest = hashlib.sha256()
+    for rel in python_files(root):
+        path = root.joinpath(*rel.parts)
+        if is_test_path(rel) or not inside_file(path, root):
+            continue
+        digest.update(f"{rel}\0{hashlib.sha256(path.read_bytes()).hexdigest()}\n".encode())
+    return f"v1:{digest.hexdigest()}"
 
 
 def import_path(rel: PurePosixPath) -> PurePosixPath:

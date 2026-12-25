@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from tests.llm_fakes import scripted_stack, tool_reply
 from tests.trees import make_tree
 from vexproof.domain import Package
 from vexproof.evidence.edges import EdgeProposal, TypedEdge, check_edge
-from vexproof.evidence.trace import Tracer
+from vexproof.evidence.trace import Learned, Tracer
 from vexproof.llm.types import ModelResponse
 from vexproof.static.codeindex import CodeIndex
 from vexproof.static.modules import module_reachability
@@ -312,6 +313,16 @@ def test_review_uses_a_verified_edge_and_later_targets_reuse_it(
     assert later.note.startswith("every hop of the path is certain; ")
     assert f"connects {ON_SAVE} to it" in later.note
     assert len(live.requests) == 4
+    # saved with the scan, both the edge and the judged hops serve a new tracer without a model
+    saved = json.loads(json.dumps(tracer.learned.to_json()))
+    assert [e["name"] for e in saved["edges"]] == ["on_save"]
+    resumed = Tracer(CodeIndex(index.reach), {}, None, learned=Learned.from_json(saved))
+    assert resumed.trace(ON_SAVE).stop == "certain"
+    assert resumed.learned == tracer.learned
+    # code checks a saved edge again: one that does not hold is dropped
+    saved["edges"][0]["name"] = "nope"
+    dropped = Tracer(CodeIndex(index.reach), {}, None, learned=Learned.from_json(saved))
+    assert dropped.learned.edges == ()
 
 
 def test_without_the_edge_the_receiver_has_no_path(index: CodeIndex) -> None:

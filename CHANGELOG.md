@@ -21,9 +21,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - A Reviews page in the web app, to approve, reject or withdraw a clear after reading its
   evidence. Decisions are accepted only from the app's own pages on the same computer.
 - Finished scans keep their links when the web app restarts.
-- `vexproof mcp`, a read-only MCP server for Claude Code and other clients: scan a project, page
-  through its alerts and read the evidence. It cannot approve a clear, and it calls a model only
-  when asked, under `VEXPROOF_MCP_MAX_TOKENS`. It needs the new `mcp` extra.
+- `vexproof mcp`, an MCP server for Claude Code and other clients: scan a project, page through
+  its alerts, read the evidence, investigate one open alert with a model, and draft a clear for
+  a person to review. It cannot approve a clear, and it calls a model only when asked, under `VEXPROOF_MCP_MAX_TOKENS`. It needs the new `mcp` extra.
+- `findings.json` records the hops and edges its call-path reviews settled, and a digest of the
+  project's code, so one alert can be investigated later from where the scan ended.
 
 ## 0.3.0 - Phases 1 and 2: a benchmark, the installed set, and a review loop on native tools
 

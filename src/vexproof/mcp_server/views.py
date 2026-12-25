@@ -23,7 +23,7 @@ from vexproof.errors import VexproofError
 from vexproof.report.context import ReportContext
 from vexproof.report.openvex import openvex
 from vexproof.report.priority import Ranked, rank, severity, upgrade_plan
-from vexproof.service import clear_facts, clear_reviews
+from vexproof.service import Draft, clear_facts, clear_reviews
 
 VerdictName = Literal["affected", "not_affected", "under_investigation"]
 SeverityName = Literal["low", "medium", "high", "critical"]
@@ -207,23 +207,30 @@ def call_path(finding: Finding) -> list[dict[str, Any]]:
     ]
 
 
+def reachable(finding: Finding) -> dict[str, Any]:
+    path = call_path(finding)
+    unsure = sum(1 for hop in path if not hop["certain"])
+    return {
+        "claim": "a call path runs from the project's code to a function the fix changed",
+        "call_path": path,
+        "how_sure": f"{unsure} of {len(path)} steps call a method on an object whose type "
+        "the code does not show; a model judged those plausible"
+        if unsure
+        else "the code itself shows every step",
+        "limits": "the path ignores runtime conditions such as configuration and input "
+        "values, so this is a strong lead for a fix, not proof of an exploit",
+    }
+
+
+OPEN_CLAIM = "nothing is proven either way: do not treat this alert as safe"
+
+
 def explanation(scan: Scan, item: Ranked) -> dict[str, Any]:
     """What the verifier established, and nothing a model said about it."""
     f, ev = item.finding, item.finding.evidence
     shown: dict[str, Any] = {"alert_id": f.id, "verdict": verdict(f)}
     if f.verdict is Verdict.AFFECTED:
-        path = call_path(f)
-        unsure = sum(1 for hop in path if not hop["certain"])
-        shown |= {
-            "claim": "a call path runs from the project's code to a function the fix changed",
-            "call_path": path,
-            "how_sure": f"{unsure} of {len(path)} steps call a method on an object whose type "
-            "the code does not show; a model judged those plausible"
-            if unsure
-            else "the code itself shows every step",
-            "limits": "the path ignores runtime conditions such as configuration and input "
-            "values, so this is a strong lead for a fix, not proof of an exploit",
-        }
+        shown |= reachable(f)
     elif f.verdict is Verdict.NOT_AFFECTED:
         facts = clear_facts(scan.document, f)
         shown |= {
@@ -240,11 +247,63 @@ def explanation(scan: Scan, item: Ranked) -> dict[str, Any]:
             shown["claim"] = "this record does not hold the facts to support its clear; scan again"
     else:
         shown |= {
-            "claim": "nothing is proven either way: do not treat this alert as safe",
+            "claim": OPEN_CLAIM,
             "why_open": _several(item.reasons),
             "fix_commits": _several(ev.fix_commits) if ev else [],
         }
     return shown
+
+
+def drafted(scan: Scan, finding: Finding, draft: Draft) -> dict[str, Any]:
+    status = draft.status.value
+    return {
+        "alert_id": finding.id,
+        "draft_id": draft.id,
+        "status": status,
+        "covers": {
+            "modules_never_loaded": _several(draft.facts.modules),
+            "checks_passed": list(draft.facts.reasons),
+        },
+        "note": REVIEW_NOTE[status],
+        "for_the_user": f"vexproof approve {draft.id}" if status == "pending_review" else None,
+    }
+
+
+def _saved_finding(result: Mapping[str, Any]) -> Finding:
+    try:
+        return Finding.model_validate(result["finding"])
+    except (KeyError, ValidationError) as exc:
+        raise VexproofError(
+            "the saved investigation cannot be read; call again with again=true"
+        ) from exc
+
+
+def later_verdict(result: Mapping[str, Any]) -> str:
+    now = verdict(_saved_finding(result))
+    return f"{now} after an investigation; call investigate_alert to read it"
+
+
+def investigated(scanned: Finding, result: Mapping[str, Any]) -> dict[str, Any]:
+    """An investigation's result. Its `model_notes` hold a model's own words, unlike the rest."""
+    found = _saved_finding(result)
+    before = set(scanned.evidence.notes) if scanned.evidence else set()
+    after = found.evidence.notes if found.evidence else ()
+    usage = result.get("usage") or {}
+    keys = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
+    return {
+        "verdict": verdict(found),
+        **(reachable(found) if found.verdict is Verdict.AFFECTED else {"claim": OPEN_CLAIM}),
+        "traced": [
+            {"function": clean(t["target"]), "ended": t["stop"], "turns": t["turns"]}
+            for t in result.get("traces") or ()
+        ],
+        "model_notes": _several([n for n in after if n not in before]),
+        "spent": {
+            "tokens": sum(int(usage.get(k) or 0) for k in keys),
+            "cost_usd": usage.get("cost_usd"),
+        },
+        "scan_unchanged": "the scan's own verdict and its exports stay as they were",
+    }
 
 
 def report(scan: Scan) -> str:

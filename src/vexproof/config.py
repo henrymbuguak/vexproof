@@ -68,7 +68,7 @@ class Settings(BaseSettings):
         gt=0,
         alias="VEXPROOF_MCP_MAX_TOKENS",
         description="Model tokens an MCP client can spend through one server process, over all "
-        "the scans that ask for a model",
+        "scans that ask for a model and all investigations",
     )
     # caps on each target's trace loop (one target at a time, in report order)
     trace_max_turns: int = Field(default=12, gt=0, alias="VEXPROOF_TRACE_MAX_TURNS")

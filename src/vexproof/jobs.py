@@ -155,6 +155,10 @@ class JobStore:
         self._pool.submit(self._run, job)
         return job
 
+    def background(self, task: Callable[[], None]) -> None:
+        """Run a task on the scans' worker, after what is already queued."""
+        self._pool.submit(task)
+
     def _run(self, job: Job) -> None:
         def progress(stage: str) -> None:
             job.stage = stage

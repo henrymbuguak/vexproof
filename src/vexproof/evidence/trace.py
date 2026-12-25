@@ -27,6 +27,7 @@ that share a vulnerable function share answers, and recordings replay across run
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
 from typing import Any, Literal
@@ -206,6 +207,35 @@ class TraceRecord:
         return None
 
 
+@dataclass(frozen=True)
+class Learned:
+    """What a scan's loops settled for later targets: the uncertain hops a model judged plausible,
+    and the typed edges code verified. Kept with the scan so one alert can be traced again later
+    from where the scan ended."""
+
+    approved: tuple[tuple[str, int, str, str], ...] = ()  # caller, line, callee, why
+    edges: tuple[EdgeProposal, ...] = ()
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "approved": [
+                {"caller": caller, "line": line, "callee": callee, "reason": reason}
+                for caller, line, callee, reason in self.approved
+            ],
+            "edges": [asdict(e) for e in self.edges],
+        }
+
+    @classmethod
+    def from_json(cls, saved: Mapping[str, Any]) -> Learned:
+        return cls(
+            tuple(
+                (str(h["caller"]), int(h["line"]), str(h["callee"]), str(h["reason"]))
+                for h in saved.get("approved") or ()
+            ),
+            tuple(EdgeProposal(**e) for e in saved.get("edges") or ()),
+        )
+
+
 @dataclass
 class _Review:
     current: VerifiedPath | None
@@ -235,6 +265,7 @@ class Tracer:
         budget: TargetBudget | None = None,
         *,
         investigate: bool = True,
+        learned: Learned | None = None,
     ) -> None:
         self._index = index
         self._extra = extra
@@ -249,6 +280,20 @@ class Tracer:
         self._guard = threading.Lock()
         used = [f for f in FRAMEWORKS if any(m.split(".")[0] == f for m in index.reach.reached)]
         self.prompt_version, self._system = compose_prompt(PROMPT_VERSION, used)
+        self._proposals: list[EdgeProposal] = []
+        for caller_name, line, callee, reason in (learned or Learned()).approved:
+            self._approved[caller_name, line, callee] = reason
+        for proposal in (learned or Learned()).edges:
+            checked = check_edge(proposal, index)  # code decides again: a saved edge is a claim
+            if not isinstance(checked, str):
+                self._keep(proposal, checked)
+
+    @property
+    def learned(self) -> Learned:
+        with self._guard:
+            return Learned(
+                tuple((*hop, why) for hop, why in self._approved.items()), tuple(self._proposals)
+            )
 
     def trace(self, qualname: str) -> TraceOutcome:
         with self._guard:
@@ -413,7 +458,7 @@ class Tracer:
             checked = check_edge(proposal, self._index)
             if isinstance(checked, str):
                 return f"edge rejected: {checked}"
-            self._add_edges(checked)
+            self._keep(proposal, checked)
             review.record.edges += [e.note for e in checked]
             found = self._search(target, review, [])
             if isinstance(found, TraceOutcome):
@@ -445,9 +490,11 @@ class Tracer:
             f" ({result.rejected[-1]})" if result.rejected else ""
         )
 
-    def _add_edges(self, edges: list[TypedEdge]) -> None:
+    def _keep(self, proposal: EdgeProposal, edges: list[TypedEdge]) -> None:
         """Verified edges join the search for every later target: they are facts about the code."""
         with self._guard:
+            if proposal not in self._proposals:
+                self._proposals.append(proposal)
             for edge in edges:
                 key = (edge.caller.qualname, edge.line, edge.callee.qualname)
                 if key in self._index.rule_edges:
