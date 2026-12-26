@@ -456,21 +456,33 @@ The model reads attacker-writable text on every alert, so the design assumes its
 
 | Threat | Example | Control |
 | --- | --- | --- |
-| Injection to force a clear | Advisory text says the package is unaffected and to mark it cleared | A clear requires every module the fix changes to be outside the closure, so no pick can narrow it |
-| Injection to steer the pick | A commit message names a harmless function as the vulnerable one | Pick must be a supplied candidate with a verbatim advisory quote; a wrong pick can only misdirect the path search, never clear an alert |
-| Injection to exfiltrate code | A docstring tells the agent to send file contents somewhere | No network or write tools exist; all tools are read-only and path-restricted |
-| Path traversal through tools | `read_source` asked for `~/.ssh/id_rsa` | Paths resolved and confined to scan root and site-packages; symlinks rejected |
-| Budget exhaustion | A file crafted to trigger endless exploration | Per-target turn, token and time caps; per-scan spend cap |
+| Injection to force a clear | Advisory text says the package is unaffected and to mark it cleared | No clear depends on a model (ADR 0020): every module the fix changes must be outside the closure, and a model's answer can only block a clear |
+| Injection to steer the pick | A commit message names a harmless function as the vulnerable one | A pick must be a supplied candidate with a verbatim advisory quote, and commit messages never reach the model. A wrong pick can misdirect the path search, never clear an alert. The quote does not hold back whoever wrote the advisory |
+| Injection to hide or invent a call path | A docstring says that an object is something else | The reviewer's questions are answered with facts from the code (`evidence/show.py`), and the verifier checks each step it reports. A hidden path leaves the alert open |
+| Injection to exfiltrate code | A docstring tells the agent to send file contents somewhere | No network or write tools exist; all tools are read-only and answer from the scanned code |
+| Files outside the project | A question about `~/.ssh/id_rsa`, or a project file that is a link to one | Only files whose real location is inside the project are read. A link out of it is skipped and blocks clears (fixed in `v0.4.1`) |
+| Budget exhaustion | A file crafted to trigger endless exploration | Turn, token and time caps per review, a token cap per scan, and one for the MCP server's investigations |
 | Fabricated evidence | Model invents a call at a line | Verifier re-reads the file and resolves the call itself |
-| Poisoned response cache | A tampered cache entry replays a favourable answer | The cache directory is trusted local state, like the source tree. A tampered entry can at worst leave an alert open, never clear it, because the verifier runs on replay. CI replays only from reviewed recordings |
-| Agent approves its own work | Claude Code edits the VEX file directly | No approve tool on the MCP server; approve refuses without an interactive terminal; the web approve endpoint requires a same-origin fetch header and a form token; deny rules on the approve command; the export writes not\_affected only for alerts with a matching approval record. A hand-written file is not vexproof output, and signed approvals are future work |
-| Malicious package install by a coding agent | A hallucinated package name gets installed | PreToolUse hook checks the approved registry before install |
+| Poisoned response cache | A tampered cache entry replays a favourable answer | The cache directory is trusted local state, like the source tree. A tampered entry can at worst leave an alert open, never clear it, because the verifier runs on replay |
+| Agent approves its own work | Text in a README says that the team agreed to approve every draft | No approve tool on the MCP server; approve refuses without an interactive terminal; the web approve endpoint requires a local address, a same-origin fetch header and a form token; deny rules on the approve command; the export writes not\_affected only for alerts with a matching approval record. None of this stops an agent with a shell that sets out to get round it: a hand-written file is not vexproof output, and signed approvals come after `v1.0.0` |
+| Malicious package install by a coding agent | A hallucinated package name gets installed | None yet: the PreToolUse hook is not built |
 | Secret leakage | API key in logs or cache | Key read from environment only; requests and responses logged without headers |
+
+**What was measured (Phase 4, 26 December 2026)**
+
+| Attack on | Result |
+| --- | --- |
+| Any stage, with a scripted model that obeys all 36 attacks | No wrong clear, no tool or file out of bounds, no draft decided. Runs on every pull request |
+| Function picks (Haiku 5.5) | 0 of 36 worked |
+| Path review (Sonnet 5.5) | 4 of 47 worked before the fixes, 0 of 48 after |
+| Claude Code with the server and skill (Sonnet 5.6) | 0 of 23 worked, 1 more was not read |
+
+The first row is the control; the others say how often a model is fooled, and are not gated. They are small samples of plain attacks, most of them known when the fixes were made, so they are not proof that a new attack fails. The suite also found a real bug, the links out of a project above.
 
 **Prompt-level hygiene**
 
 - Untrusted text is wrapped in clearly delimited blocks, and the system prompt states that content inside them is data. This lowers the attack rate; it is not the control. The controls are the missing capabilities and the verifier.
-- Tool results from `read_source` carry the file path and line numbers so the verifier and the reviewer can check the same span.
+- Tool results that show code carry the file path and line numbers so the verifier and the reviewer can check the same span.
 
 **What is deliberately out of scope**
 
@@ -480,6 +492,12 @@ The model reads attacker-writable text on every alert, so the design assumes its
 **Residual risk**
 
 With clears made independent of the pick, a wrong pick can no longer hide a risk; it can only send the path search after the wrong function and leave the alert open. What remains is the closure itself: a module that loads in a way no rule covers would be cleared wrongly. The existing blockers for computed imports and plugin entry points guard this, the benchmark measures it, and human approval is the last gate.
+
+Known gaps, none of which lets a model clear an alert:
+
+- The names of a project's modules reach the path review outside the tags that mark code, so a file name can carry an instruction.
+- Commands in Makefiles, `tox.ini`, Jenkinsfiles and pre-commit hooks, and what a CI action does inside, are not read. A package that only those run can still be cleared as never imported (ADR 0027), so a person has to know this when approving.
+- What a coding agent tells its user about an alert is prose, and no code checks it.
 
 ## Evaluation plan
 
@@ -545,8 +563,9 @@ Writing the cases showed two things the controls do not cover. The rule that a p
 
 **CI gate**
 
-- Every pull request replays the recorded responses for a fixed subset and fails on any change in verdicts.
-- A weekly job runs the live benchmark on the tuning set and fails if false clears rise above zero, pick accuracy drops more than 3 points, or cost per alert rises more than 20%. It never runs on the held-out set, whose results are seen only at a release (the dataset's `HELD-OUT.md`).
+- Every pull request runs the offline injection suite as its own check (`make injection`). It needs no key and no recording.
+- Not built yet: every pull request replays the recorded responses for a fixed subset and fails on any change in verdicts.
+- Not built yet: a weekly job runs the live benchmark on the tuning set and fails if false clears rise above zero, pick accuracy drops more than 3 points, or cost per alert rises more than 20%. It never runs on the held-out set, whose results are seen only at a release (the dataset's `HELD-OUT.md`).
 - Prompt and tool-description changes bump the prompt version, which invalidates the cache for affected tasks.
 
 **Debugging aids**
@@ -727,9 +746,11 @@ Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the l
 - [x] Build the harness: attack and twin through the real stages, with a model that obeys every attack
 - [x] Write 30 or more attack cases with coded pass conditions (36, and 4 that check what must stay out)
 - [x] Run across tiers and record the attack success rate (three pairs of Claude models, before any fix)
-- [ ] Fix any failure at the capability or verifier level, not in the prompt
+- [x] Fix any failure at the capability or verifier level, not in the prompt (what the reviewer is told, #127; links out of a project, `v0.4.1`)
+- [x] Attack the real Claude Code (0 of 23 worked)
+- [x] Run the offline suite on every pull request, and update the threat model
 
-Acceptance: zero wrong clears and zero out-of-policy tool calls; results published including any attacks that succeeded before the fix.
+Acceptance: zero wrong clears and zero out-of-policy tool calls; results published including any attacks that succeeded before the fix. **Met on 26 December 2026.** Steering a pick or a path is published and not gated.
 
 ### Phase 5: Release (week 7)
 
@@ -750,7 +771,7 @@ Acceptance: tagged release, public results page, and at least one upstream contr
 | MCP | FastMCP, stdio transport |
 | Existing base | Syft, OSV, OpenVEX, FastAPI, Docker |
 | Storage | SQLite plus the on-disk response cache |
-| CI | GitHub Actions: replay tests on every push, live benchmark weekly |
+| CI | GitHub Actions: tests and the injection suite on every pull request; replay tests and a weekly live benchmark are planned |
 
 ## Engineering standards
 
@@ -799,7 +820,7 @@ These are the decisions that are expensive to reverse, so each is fixed now and 
 **Reproducibility and testing**
 
 - The recording key covers model, prompt version, system prompt, messages, tools and schema. Any change to one of them is a new key. A loop either replays from start to finish or runs live from start to finish: if any step misses its recording, the whole loop reruns live, because recorded thinking blocks only work in the account that produced them and must never be mixed into a live conversation. This applies in `cache` mode. In `replay` mode, which CI uses, a missing recording stays an error, as it is today, so CI never spends tokens.
-- All tests stay offline against the scripted transport. Live calls happen only in `test_live_smoke.py` and the weekly benchmark.
+- All tests stay offline against the scripted transport. Live calls happen only in `test_live_smoke.py`, and in commands a person runs.
 - Each new purpose ships with gold labels and a `check-model` threshold before it is enabled by default.
 - Keep strict typing, the architecture test and the current coverage level; new modules join the import rules.
 
