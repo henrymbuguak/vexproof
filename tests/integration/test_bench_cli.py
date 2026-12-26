@@ -256,9 +256,10 @@ def test_a_project_cut_short_by_the_spending_cap_is_not_scored(
     _with_a_second_project(dataset)
     asked: list[str] = []
 
-    def scan(_: Settings, request: ScanRequest) -> None:
+    def scan(settings: Settings, request: ScanRequest) -> None:
         asked.append(request.target)
         assert request.spending is not None
+        assert settings.model_max_tokens > 10**9  # the cap in dollars is the limit, not the tokens
         request.spending.add(3.0, purpose="trace_path", model="claude-test")
         with contextlib.suppress(BudgetExceededError):  # a stage notes it and goes on
             request.spending.check()

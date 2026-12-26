@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tests.codebase import FRAME, build
 from vexproof.static.codeindex import BARE, LITERAL, CodeIndex, Scope, Site, parse_module
 
@@ -125,6 +127,22 @@ def test_callers_and_lines(tmp_path: Path) -> None:
     assert index.ambiguity(frame) == 1
     assert index.line("PIL.ImageColor", 1) == "def getrgb(color):"
     assert index.line("PIL.ImageColor", 99) == ""
+
+
+def test_callers_are_found_once_and_still_follow_later_rules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, index, _ = build(tmp_path)
+    frame = index.scope(FRAME)
+    assert frame
+    first = index.callers(frame)
+    monkeypatch.setattr(index, "edge", lambda *_: pytest.fail("the code was searched again"))
+    assert index.callers(frame) == first
+    first.clear()  # a caller's own copy
+    loose = next(site for scope, site, how in index.callers(frame) if how == "possible")
+    # a rule that names the receiver, added after the first search, still removes the loose match
+    index.rule_receivers["shop.views.process", loose.line] = "a storage"
+    assert [how for _, _, how in index.callers(frame)] == ["certain"]
 
 
 def test_shortest_path_prefers_what_it_is_told(tmp_path: Path) -> None:

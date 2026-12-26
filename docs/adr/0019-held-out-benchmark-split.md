@@ -1,6 +1,6 @@
 # ADR 0019: The benchmark has a held-out split that prompts never see
 
-**Status:** proposed · **Date:** 2026-11-18 · Extends ADR 0011 · See `docs/design.md`,
+**Status:** accepted 2026-12-26 (proposed 2026-11-18) · Extends ADR 0011 · Extended by ADR 0028 · See `docs/design.md`,
 "Evaluation plan"
 
 ## Context

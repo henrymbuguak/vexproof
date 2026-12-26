@@ -1052,7 +1052,7 @@ def bench_command(
         typer.Option(
             min=0,
             help="With --model: stop paying at this many dollars, counting every earlier run that"
-            " used the same --scans folder",
+            " used the same --scans folder; replaces VEXPROOF_MODEL_MAX_TOKENS",
         ),
     ] = None,
     model: Annotated[
@@ -1060,12 +1060,13 @@ def bench_command(
         typer.Option("--model/--no-model", help="Ask the model to pick functions (costs money)"),
     ] = False,
     investigate: Annotated[
-        bool,
+        bool | None,
         typer.Option(
             "--investigate/--no-investigate",
-            help="With --model: let the model investigate targets with no candidate path",
+            help="With --model: let the model investigate targets with no candidate path"
+            " (default: VEXPROOF_TRACE_INVESTIGATE, off)",
         ),
-    ] = True,
+    ] = None,
     release: Annotated[
         bool, typer.Option(help="Allow a held-out run: the release evaluation only (HELD-OUT.md)")
     ] = False,
@@ -1097,9 +1098,7 @@ def bench_command(
             " is published unchanged (the dataset's HELD-OUT.md); pass --release for that run"
         )
         raise typer.Exit(code=2)
-    settings = Settings()
-    if not investigate:
-        settings = settings.model_copy(update={"trace_investigate": False})
+    settings = _bench_settings(investigate, max_usd)
     pin_file = None if live_osv else osv_snapshot or dataset / "labels" / "osv-snapshot.yaml"
     if pin_file and not pin_file.is_file():
         console.print(
@@ -1155,6 +1154,15 @@ class _BenchCheck:
     runs: tuple[Observation, ...]
     labels: tuple[bench.Label, ...] | None
     saved: Path
+
+
+def _bench_settings(investigate: bool | None, max_usd: float | None) -> Settings:
+    changes: dict[str, object] = {}
+    if investigate is not None:
+        changes["trace_investigate"] = investigate
+    if max_usd is not None:  # the cap in dollars is the limit: many projects need more tokens
+        changes["model_max_tokens"] = sys.maxsize
+    return Settings().model_copy(update=changes)
 
 
 @dataclass(frozen=True)

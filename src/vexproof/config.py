@@ -80,10 +80,10 @@ class Settings(BaseSettings):
     )
     trace_max_seconds: float = Field(default=300.0, gt=0, alias="VEXPROOF_TRACE_MAX_SECONDS")
     trace_investigate: bool = Field(
-        default=True,
+        default=False,
         alias="VEXPROOF_TRACE_INVESTIGATE",
-        description="Let the model investigate targets with no candidate path; off, they get no "
-        "model call (for measuring what the investigation adds)",
+        description="Let the model investigate targets with no candidate path. Off by default: "
+        "on the tuning set 106 investigations cost money and changed no verdict (ADR 0028)",
     )
     model_timeout_s: float = Field(default=120.0, gt=0, alias="VEXPROOF_MODEL_TIMEOUT_S")
     model_workers: int = Field(default=4, ge=1, le=32, alias="VEXPROOF_MODEL_WORKERS")
