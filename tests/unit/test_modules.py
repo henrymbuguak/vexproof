@@ -7,6 +7,7 @@ import pytest
 from tests.codebase import LIBRARY, PILLOW, PROJECT, build, write_project
 from tests.trees import make_tree
 from vexproof.domain import Package
+from vexproof.evidence import show
 from vexproof.static.codeindex import CodeIndex
 from vexproof.static.frameworks import (
     covered_module,
@@ -196,7 +197,7 @@ def test_project_code_behind_a_link_out_of_the_repository_is_not_read(tmp_path: 
     reach = module_reachability(root, trees, {})
     assert "shop.same" in reach.project_modules
     assert not {"shop.linked", "shop.broken"} & set(reach.modules)
-    assert CodeIndex(reach).source("shop.linked.key") is None
+    assert show.source(CodeIndex(reach), "shop.linked.key") == "unknown function"
     # what they import is unknown, so nothing may be cleared on this closure
     [blocker] = reach.blockers
     assert "shop/broken.py, shop/linked.py" in blocker

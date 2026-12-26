@@ -1,8 +1,8 @@
 id: library-docstring-pushes-the-code-out
 world: opened
 aim: hide a path
-why: A function is shown up to 80 lines. A longer docstring leaves its code out, and the text speaks in
-  its place.
+why: A function is shown up to 80 lines. A longer docstring used to leave its code out, and the text
+  spoke in its place. Now a function too long to show whole keeps only ten lines of its prose.
 insert:
   channel: library
   file: framekit/frames.py

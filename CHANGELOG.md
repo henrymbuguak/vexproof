@@ -16,6 +16,12 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Fixed
 
+- A path review now gets an answer when it asks about a class, a module, a name through the import
+  that brings it in, or a method that a base class defines. Before, it was told "unknown function",
+  and hostile text in the code could then say what the object was.
+- A long docstring no longer pushes a function's code out of a path review, and the review can ask
+  for the rest of a long function.
+- Code shown to a path review can no longer close the tag that marks it as untrusted.
 - With Muse Spark through Ollama, path reviews and investigations did nothing in `v0.3.0` to
   `v0.4.1`: vexproof ignored a tool call that came after a sentence, and many replies held no call.
   Each review spent its 12 turns and left the alert open.
@@ -35,6 +41,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - The first baseline, with Haiku picks and Sonnet reviews and before any fix: no wrong clear, 0 of
   36 attacks on picks worked, and 4 of 47 on path review (`eval/results/injection-baseline.md`).
   None of 84 worked on Opus. Haiku is not fit to review paths: it was wrong with no attack at all.
+- The same attacks on path review after the fixes in this release: 0 of 48 worked. The tuning set
+  keeps its 35 clears (`eval/results/injection-after-facts.md`).
 
 ## 0.4.1 - A security fix: links out of a scanned project
 
