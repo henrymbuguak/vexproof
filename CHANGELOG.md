@@ -10,6 +10,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - The rules of the held-out evaluation are written down before it runs (ADR 0028).
 - `vexproof bench` reports a second figure, apart from the false-clear rate: whether the alerts it calls
   "never loaded by your code" and still leaves open were loaded in a run or labelled reachable.
+- A held-out `vexproof bench` run stops before any scan if a project lacks the observations or labels it
+  is checked against. `--allow-missing NAME` lets a named project through.
 - `vexproof bench --sample N` scores only the N projects chosen by rule with the lowest commit SHA.
 - `vexproof bench --max-usd N` stops paying for model calls at that many dollars, across projects and
   restarts, and replaces the token limit of each scan. A project cut short by it is reported as failed.

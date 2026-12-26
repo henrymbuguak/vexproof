@@ -277,3 +277,42 @@ def test_a_project_cut_short_by_the_spending_cap_is_not_scored(
         assert "spent $3.00 of $2.00" in text
     assert len(asked) == 1
     assert set(scans.iterdir()) - before == {scans / "spending.jsonl"}
+
+
+def test_a_held_out_run_without_the_sealed_material_scans_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    scanned: list[object] = []
+
+    def scan(*args: object, **_: object) -> None:
+        scanned.append(args)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(cli, "run_scan", scan)
+    monkeypatch.setattr(cli._BenchAdvisories, "snapshot", lambda _: None)
+    command = ["bench", str(dataset), "--scans", str(scans), "--role", "held-out", "--release"]
+
+    def run(*more: str) -> str:
+        result = CliRunner().invoke(cli.app, [*command, *more], terminal_width=200)
+        assert result.exit_code == 2, result.output
+        return " ".join(result.output.split())
+
+    assert "nothing was scanned: 1 held-out projects lack material: sealed (observations" in run()
+    assert "sealed (observations and labels)" in run("--allow-missing", "shop")
+    assert not scanned
+
+    sealed = tmp_path / "sealed"
+    (sealed / "observations" / "sealed").mkdir(parents=True)
+    (sealed / "labels").mkdir()
+    folders = ["--observations", str(sealed / "observations"), "--labels", str(sealed / "labels")]
+    sweep = (dataset / "observations" / "shop" / "sweep.json").read_text()
+    (sealed / "observations" / "sealed" / "sweep.json").write_text(sweep)
+    (sealed / "labels" / "sealed.yaml").write_text("labels: []\n")
+    assert "sealed (observations)" in run(*folders)  # the sweep alone is half of it
+    assert not scanned
+
+    assert "stop here" in run(*folders, "--allow-missing", "sealed")
+    (sealed / "observations" / "sealed" / "workload.json").write_text(sweep)
+    assert "stop here" in run(*folders)
+    assert len(scanned) == 2
