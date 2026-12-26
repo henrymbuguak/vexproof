@@ -1078,6 +1078,13 @@ def bench_command(
         Path | None,
         typer.Option(help="Folder of <project>.yaml advisory labels (default: DATASET/labels)"),
     ] = None,
+    allow_missing: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="With --release: run although this project lacks observations or labels"
+            " (repeatable)"
+        ),
+    ] = None,
     live_osv: Annotated[
         bool, typer.Option(help="Use today's OSV API instead of a snapshot (not reproducible)")
     ] = False,
@@ -1123,6 +1130,10 @@ def bench_command(
             for project in projects
             if not only or project.name in only
         ]
+        if role == "held-out":
+            bench.require_material(
+                [(c.project, c.runs, c.labels) for c in checks], allow_missing or ()
+            )
         if rescan or not all(check.saved.is_file() for check in checks):
             advisories.snapshot()
     except ValueError as exc:

@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -91,6 +91,31 @@ def load_runs(folder: Path) -> tuple[Observation, ...]:
         for kind in RUNS
         if (path := folder / f"{kind}.json").is_file()
     )
+
+
+def require_material(
+    material: Iterable[tuple[BenchProject, Sequence[Observation], Sequence[Label] | None]],
+    allowed: Collection[str],
+) -> None:
+    """Refuse a held-out run that lacks what it is checked against (ADR 0028).
+
+    Without it the clears are reported as unchecked, and the only run there is would be spent on
+    a wrong path. Every project needs both observations and every project chosen by rule needs
+    labels, unless it is named in `allowed`: a gap that Curation has explained.
+    """
+    gaps = []
+    for project, runs, labels in material:
+        lacks = ["observations"] if len(runs) < len(RUNS) else []
+        if labels is None and project.selection != BY_HAND:
+            lacks.append("labels")
+        if lacks and project.name not in allowed:
+            gaps.append(f"{project.name} ({' and '.join(lacks)})")
+    if gaps:
+        raise IngestError(
+            f"nothing was scanned: {len(gaps)} held-out projects lack material: {', '.join(gaps)}."
+            " Pass the sealed folders with --observations and --labels, and name a project whose"
+            " gap is explained with --allow-missing"
+        )
 
 
 def merge(runs: Sequence[Observation]) -> Observation:

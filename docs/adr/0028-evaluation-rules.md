@@ -43,10 +43,16 @@ these rules:
 
 ## Commands
 
+`DATASET` is the public benchmark at the commit the seal names. `SEALED` is the sealed repository at
+the sealed commit: the held-out observations and labels are only there. If a project lacks either
+observation, or a project chosen by rule lacks labels, the run stops before any scan. A gap that
+Curation has explained is allowed by name (`--allow-missing NAME`), and the published result says so.
+
 The false-clear rate and the second figure, on all 36 projects:
 
 ```bash
 uv run vexproof bench DATASET --role held-out --release --no-model \
+  --observations SEALED/observations --labels SEALED/labels \
   --scans .vexproof-cache/held-out --markdown held-out.md --json held-out.json
 ```
 
@@ -55,8 +61,9 @@ runs it can change them:
 
 ```bash
 VEXPROOF_MODEL_API=anthropic VEXPROOF_MODEL=claude-haiku-5-5 VEXPROOF_MODEL_EFFORT=high \
-  VEXPROOF_TRACE_MODEL=claude-sonnet-5-5 VEXPROOF_TRACE_EFFORT=high \
+  VEXPROOF_TRACE_MODEL=claude-sonnet-5-5 VEXPROOF_TRACE_EFFORT=high VEXPROOF_MODEL_MODE=cache \
   uv run vexproof bench DATASET --role held-out --release --sample 10 \
+  --observations SEALED/observations --labels SEALED/labels \
   --model --no-investigate --max-usd 15 \
   --scans .vexproof-cache/held-out --markdown held-out-reviews.md --json held-out-reviews.json
 ```
