@@ -12,6 +12,9 @@ Over-approximation, on purpose. A module is reached when:
 - it is the parent package of a reached module;
 - a command the project is started with runs it (a Procfile's `gunicorn`, `deploy.py`).
 
+What a build or CI command runs is not loaded by the project's code, so it does not join the
+closure. It is kept beside it, and is not cleared (`build.py`).
+
 A clear is refused when something could load modules the closure cannot see: a computed import
 that no framework rule covers, a package whose source could not be read, or project code that
 imports by computed name. Dotted names in the repository's configuration files join the closure
@@ -34,6 +37,7 @@ from pathlib import Path, PurePosixPath
 
 from vexproof.domain import Package
 from vexproof.sources.tree import SourceTree, module_name, write_whole
+from vexproof.static.build import RunInBuild, run_in_build
 from vexproof.static.deploy import deploy_seeds
 from vexproof.static.frameworks import (
     COVERED_DYNAMIC_IMPORTS,
@@ -71,6 +75,8 @@ class ModuleReach:
     via: dict[str, str] = field(default_factory=dict)  # module -> the module that reached it
     project_modules: set[str] = field(default_factory=set)
     blockers: list[str] = field(default_factory=list)  # reasons no module may be cleared
+    # packages a build or CI command runs (ADR 0027): kept out of the closure, never cleared
+    built: dict[Package, RunInBuild] = field(default_factory=dict)
 
     def is_reached(self, module: str) -> bool:
         return module in self.reached
@@ -248,6 +254,7 @@ def module_reachability(
     inventory, ADR 0024)."""
     reach = ModuleReach()
     reach.blockers.extend(blockers)
+    reach.built = run_in_build(project_root, trees)
     scans, computed_in_project = _load(project_root, trees, reach)
     # Reviewed distributions (Django, Pillow) and modules have their discovery covered by
     # framework rules already: Django's apps, management commands and migrations rules.

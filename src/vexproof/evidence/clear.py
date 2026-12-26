@@ -8,10 +8,13 @@ A model may block a clear but never enable or narrow one (ADR 0020):
   the vulnerable code may lie outside the changed functions.
 
 Never cleared when the fix also changes compiled code in the package (C sources can run without
-any Python module naming them), or when module reach has blockers.
+any Python module naming them), when module reach has blockers, or when a build or CI command runs
+the package (ADR 0027).
 """
 
 from __future__ import annotations
+
+from packaging.utils import canonicalize_name
 
 from vexproof.domain import Finding, Level, Verdict
 from vexproof.static.levels import NOT_IN_EXECUTE_PATH
@@ -36,7 +39,9 @@ def relevant_modules(finding: Finding) -> set[str] | None:
     return {c.module for c in named} | set(evidence.changed_modules)
 
 
-def clear_by_module(finding: Finding, reach: ModuleReach) -> Finding:
+def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
+    finding: Finding, reach: ModuleReach
+) -> Finding:
     evidence = finding.evidence
     if evidence is None or finding.verdict is not None:
         return finding
@@ -48,6 +53,10 @@ def clear_by_module(finding: Finding, reach: ModuleReach) -> Finding:
         note = f"module loaded by your code: {reach.why(loaded[0], limit=3)}"
         return _with(finding, notes=(*evidence.notes, note))
     shown = ", ".join(sorted(modules)[:4])
+    ran = reach.built.get(finding.package)
+    if ran is not None and (ran.named or not _used(finding, reach)):
+        note = f"never loaded by your code: {shown}; not cleared because {ran.reason}"
+        return _with(finding, notes=(*evidence.notes, note))
     if reach.blockers:
         note = f"never loaded by your code: {shown}; not cleared because {reach.blockers[0]}"
         return _with(finding, notes=(*evidence.notes, note))
@@ -75,6 +84,12 @@ def clear_by_module(finding: Finding, reach: ModuleReach) -> Finding:
             "evidence": updated,
         }
     )
+
+
+def _used(finding: Finding, reach: ModuleReach) -> bool:
+    """Does the project's code load any module of this package?"""
+    owner = canonicalize_name(finding.package.name)
+    return any(canonicalize_name(reach.modules[m].owner) == owner for m in reach.reached)
 
 
 def _with(finding: Finding, *, notes: tuple[str, ...]) -> Finding:

@@ -718,7 +718,7 @@ Acceptance met on 23 December 2026 and released as `v0.3.0`: no labelled-reachab
 
 Acceptance: a fresh clone can be triaged from Claude Code with one config file; an exported `not_affected` statement exists only for an alert whose approval record matches the hash of its deciding facts, and every unapproved clear exports as `under_investigation` with a pending-review note; `vexproof approve` refuses when run from Claude Code's shell or from CI; a `curl` POST to the web approve endpoint without the same-origin header and form token is refused. The install hook is not in this release.
 
-Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the live test none of five investigations proved a path, because vexproof ignored the model's tool calls (ADR 0026), and the candidate paths shown were mostly name-only matches (`eval/results/phase3-live-jazzband-953067d.md`).
+Acceptance met on 25 December 2026 and released as `v0.4.0`. Left open: in the live test none of five investigations proved a path, because vexproof ignored the model's tool calls (ADR 0026), and the candidate paths shown were mostly name-only matches (`eval/results/phase3-live-jazzband-953067d.md`). The six drafted clears were for `pip`, which the site's Dockerfile runs; since 26 December such a package is not cleared (ADR 0027).
 
 ### Phase 4: Injection suite (week 6)
 

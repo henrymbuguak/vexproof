@@ -49,7 +49,7 @@ uv run vexproof serve      # open http://127.0.0.1:8000 and choose Demo result
 
 ## Status on `develop` (25 December 2026)
 
-The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0026. Claude is the default
+The upgrade follows [docs/design.md](docs/design.md) and ADRs 0013 to 0027. Claude is the default
 model, used only when you ask for a model, and no clear ever depends on a model
 ([ADR 0020](docs/adr/0020-model-may-block-never-enable-clear.md)).
 
@@ -643,6 +643,9 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
   exercised by the workloads, so the evaluation could not confirm them.
 - **Paths that start in `manage.py`** are reachable only by an operator, and vexproof does not
   label them that way yet.
+- **Some build commands are not read.** A package that a Dockerfile `RUN` step or a CI file runs is
+  not cleared ([ADR 0027](docs/adr/0027-build-and-ci-commands-are-use.md)). Makefiles, `tox.ini`,
+  Jenkinsfiles and what a CI action does inside are not read, so check a drafted clear of a tool.
 - **Only Claude reviews call paths.** Muse Spark and other OpenAI-compatible models pick functions
   only, and the hosted Meta Model API is untested. The `v0.1.0` results use Muse Spark Open through
   Ollama; the Claude results on `develop` use the Anthropic API.
@@ -662,7 +665,7 @@ are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`)
 | `src/vexproof/mcp_server/` | The MCP server for Claude Code and other clients |
 | `integrations/claude-code/` | The Claude Code plugin: server, triage skill, CI example |
 | `src/vexproof/evaluate/`, `eval/` | The evaluation: workloads, observations, gold answers, results |
-| `docs/adr/`, `docs/design.md` | 25 architecture decision records; the upgrade design and plan |
+| `docs/adr/`, `docs/design.md` | 27 architecture decision records; the upgrade design and plan |
 | `tests/` | 815 offline tests on synthetic fixtures |
 
 ## Development

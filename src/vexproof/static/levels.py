@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from vexproof.domain import Package
 from vexproof.sources.tree import SourceTree
+from vexproof.static.build import RunInBuild
 from vexproof.static.closure import Reachability
 
 NOT_IN_EXECUTE_PATH = "vulnerable_code_not_in_execute_path"
@@ -24,16 +25,25 @@ def level0(
     reach: Reachability,
     trees: Mapping[Package, SourceTree],
     failures: Mapping[Package, str],
+    built: Mapping[Package, RunInBuild] | None = None,
 ) -> Level0:
     """Decide whether `package` can be cleared without looking at any vulnerable function.
 
     Cleared only if the package is outside the production import closure AND nothing could load
     it in a way the closure cannot see: no computed dynamic imports in the project, its own
     source was readable, and it registers no plugin entry points (which frameworks load by name).
+    Nor may a build or CI command run it (`built`, ADR 0027). What a tool there only imports does
+    not count for a package that tests import: being used by tests is what that clear says.
     """
     if package in reach.production:
         return Level0(
             cleared=False, notes=("imported by production code (directly or indirectly)",)
+        )
+    ran = (built or {}).get(package)
+    if ran is not None and (ran.named or package not in reach.test_only):
+        return Level0(
+            cleared=False,
+            notes=(f"not imported by production code, but not cleared: {ran.reason}",),
         )
     reasons: list[str] = list(reach.blockers)
     if package in failures:

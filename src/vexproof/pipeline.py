@@ -43,6 +43,7 @@ from vexproof.llm.factory import ModelStack
 from vexproof.llm.types import BudgetExceededError, ModelError
 from vexproof.sources.git import GitFixFetcher
 from vexproof.sources.store import SourceStore
+from vexproof.static.build import run_in_build
 from vexproof.static.closure import reachability
 from vexproof.static.codeindex import CodeIndex
 from vexproof.static.deploy import deploy_packages
@@ -210,7 +211,8 @@ def analyze(
     reach = reachability(
         scan_project(repo), trees, failures, deploy_packages(repo, trees), blockers
     )
-    decisions = {f.package: level0(f.package, reach, trees, failures) for f in findings}
+    built = run_in_build(repo, trees)
+    decisions = {f.package: level0(f.package, reach, trees, failures, built) for f in findings}
     pending = [f for f in findings if not decisions[f.package].cleared]
     if isinstance(analyzers.fetcher, GitFixFetcher):
         analyzers.fetcher.prefetch({c for f in pending for c in f.advisory.fix_commits})
