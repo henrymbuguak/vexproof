@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -10,6 +11,9 @@ from typer.testing import CliRunner
 
 from tests.unit.test_evaluate import _findings
 from vexproof import cli
+from vexproof.config import Settings
+from vexproof.llm.types import BudgetExceededError
+from vexproof.service import ScanRequest
 
 COMMIT = "a" * 40
 SHA = "c" * 64
@@ -243,3 +247,32 @@ def test_a_mistake_in_the_dataset_stops_the_run_before_any_scan(
     assert result.exit_code == 2
     assert "not a labels file" in " ".join(result.output.split())
     assert scanned == []
+
+
+def test_a_project_cut_short_by_the_spending_cap_is_not_scored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    _with_a_second_project(dataset)
+    asked: list[str] = []
+
+    def scan(_: Settings, request: ScanRequest) -> None:
+        asked.append(request.target)
+        assert request.spending is not None
+        request.spending.add(3.0, purpose="trace_path", model="claude-test")
+        with contextlib.suppress(BudgetExceededError):  # a stage notes it and goes on
+            request.spending.check()
+
+    monkeypatch.setattr(cli, "run_scan", scan)
+    monkeypatch.setattr(cli._BenchAdvisories, "snapshot", lambda _: None)
+    command = ["bench", str(dataset), "--scans", str(scans), "--model", "--max-usd", "2"]
+    before = set(scans.iterdir())
+    for _ in range(2):  # the second start remembers what the first one spent, and asks nothing
+        result = CliRunner().invoke(cli.app, command, terminal_width=200)
+        text = " ".join(result.output.split())
+        assert result.exit_code == 2, result.output
+        assert "2 projects failed" in text
+        assert "spending cap of $2.00 reached" in text
+        assert "spent $3.00 of $2.00" in text
+    assert len(asked) == 1
+    assert set(scans.iterdir()) - before == {scans / "spending.jsonl"}

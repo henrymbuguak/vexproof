@@ -16,6 +16,11 @@ Where the dataset has advisory labels (`labels/<name>.yaml`, each confirmed by a
 they are a second, independent check. A clear on an advisory labelled reachable is a wrong
 clear, as a contradicted one is. A reachable label with no alert at all is a vulnerability the
 scan never raised, which no false-clear figure can show.
+
+A second figure is kept apart from the false-clear rate (ADR 0028). For many open alerts the
+scan says "never loaded by your code" and still refuses to clear, because something could load a
+module it cannot see. The same runs and labels check that claim, with the same groups and bounds.
+A wrong one is no wrong clear: the alert was left open.
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ import json
 import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,14 +37,22 @@ import yaml
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from vexproof.domain import PICK_FAILED, Finding, Level, Verdict
+from vexproof.domain import (
+    PICK_FAILED,
+    PICK_SKIPPED,
+    TRACE_SKIPPED,
+    Finding,
+    Level,
+    Verdict,
+)
 from vexproof.errors import IngestError
 from vexproof.evaluate.score import Evaluation, Observation, ScanRecord, evaluate, load_observation
-from vexproof.evidence.clear import relevant_modules
+from vexproof.evidence.clear import NEVER_LOADED, relevant_modules
 
 ClearKind = Literal["module", "package"]
 RUNS = ("sweep", "workload")
 BY_HAND = "hand"  # the selection of a project a person picked, not a rule
+_NO_ANSWER = (PICK_FAILED, PICK_SKIPPED, TRACE_SKIPPED)
 MISS = 0.05  # the chance left that the true rate is over a 95% bound
 SHOWN = 4  # deciding modules listed per group in the report
 
@@ -321,6 +334,30 @@ def upper_bound(trials: int, failures: int = 0) -> float:
     return high
 
 
+def sample(projects: Sequence[BenchProject], size: int) -> tuple[BenchProject, ...]:
+    """The `size` projects chosen by rule whose pinned commits have the lowest SHA (ADR 0028).
+
+    The pins were published before this rule was written, and a SHA says nothing about the code,
+    so nobody can pick easy projects. One that later fails keeps its place: nothing replaces it.
+    """
+    by_rule = sorted((p for p in projects if p.selection != BY_HAND), key=lambda p: p.commit)
+    if not 0 < size <= len(by_rule):
+        raise IngestError(f"cannot take {size} of {len(by_rule)} projects chosen by rule")
+    return tuple(by_rule[:size])
+
+
+def in_scope(
+    projects: tuple[BenchProject, ...], size: int | None
+) -> tuple[tuple[BenchProject, ...], str]:
+    """The projects to score, and what the report calls them when they are a sample."""
+    if size is None:
+        return projects, ""
+    of = sum(p.selection != BY_HAND for p in projects)
+    return sample(projects, size), (
+        f"the {size} with the lowest commit SHA of {of} chosen by rule (ADR 0028)"
+    )
+
+
 @dataclass(frozen=True)
 class ProjectResult:
     project: BenchProject
@@ -333,6 +370,8 @@ class ProjectResult:
     # harness ran (a Dockerfile's extra installs), and no run can contradict these
     unobserved: tuple[Finding, ...] = ()
     model_errors: int = 0  # model calls that failed or were declined: alerts left with no answer
+    held: tuple[Clear, ...] = ()  # open alerts called never loaded, checked as clears are
+    held_unchecked: int = 0  # those with no run that installed their package version
 
 
 @dataclass(frozen=True)
@@ -350,6 +389,7 @@ class BenchResult:
     groups: tuple[tuple[Clear, ...], ...]
     advisories: str = "the live OSV API"
     failed: tuple[FailedProject, ...] = ()
+    scope: str = ""  # which of the dataset's projects these are, when not all of them
 
     @property
     def clears(self) -> tuple[Clear, ...]:
@@ -416,7 +456,7 @@ class BenchResult:
         counted = {(c.project, c.finding.id) for c in self.clears}
         return sum((name, f.id) not in counted for name, f in self.labelled_reachable)
 
-    def _wrong(self, clear: Clear) -> bool:
+    def is_wrong(self, clear: Clear) -> bool:
         return clear.contradicted or any(
             (name, f.id) == (clear.project, clear.finding.id) for name, f in self.labelled_reachable
         )
@@ -424,12 +464,12 @@ class BenchResult:
     @property
     def wrong_clears(self) -> int:
         """Clears a run contradicts or a label calls reachable, each counted once."""
-        return sum(self._wrong(c) for c in self.clears) + self._wrong_uncounted
+        return sum(self.is_wrong(c) for c in self.clears) + self._wrong_uncounted
 
     @property
     def wrong_groups(self) -> int:
         """Groups with a wrong clear. A wrong clear in no group counts as a group of its own."""
-        return sum(any(self._wrong(c) for c in g) for g in self.groups) + self._wrong_uncounted
+        return sum(any(self.is_wrong(c) for c in g) for g in self.groups) + self._wrong_uncounted
 
     @property
     def clear_bound(self) -> float:
@@ -458,6 +498,33 @@ class BenchResult:
             for selection in sorted(chosen, key=lambda s: (s == BY_HAND, s))
         )
 
+    def _claims(self, *, clears: bool) -> BenchResult:
+        projects = []
+        for p in self.projects:
+            labels = p.labels
+            if labels is not None:
+                reachable = {f.id for f in labels.open_reachable}
+                wrong = tuple(c.finding for c in p.held if c.finding.id in reachable)
+                labels = replace(labels, wrong=(*(labels.wrong if clears else ()), *wrong))
+            shown = (*p.clears, *p.held) if clears else p.held
+            projects.append(replace(p, clears=shown, held=(), labels=labels))
+        return score(self.role, projects, self.advisories, self.failed)
+
+    @property
+    def held(self) -> BenchResult:
+        """The open alerts called never loaded, scored as if each were a clear. A figure about the
+        analysis, never part of the false-clear rate (ADR 0028)."""
+        return self._claims(clears=False)
+
+    @property
+    def never_loaded(self) -> BenchResult:
+        """Every never-loaded claim, cleared or left open."""
+        return self._claims(clears=True)
+
+    @property
+    def held_unchecked(self) -> int:
+        return sum(p.held_unchecked for p in self.projects)
+
     @property
     def mixed(self) -> bool:
         """Some projects were chosen by rule and some by hand, so one figure must not pool them."""
@@ -477,6 +544,7 @@ def score_project(
 ) -> ProjectResult:
     cleared = tuple(f for f in record.findings if f.verdict is Verdict.NOT_AFFECTED)
     checked = None if labels is None else check_labels(record.findings, labels)
+    claims = [f for f in record.findings if _held(f)]
     if not runs:
         return ProjectResult(
             project,
@@ -486,12 +554,18 @@ def score_project(
             cleared,
             checked,
             model_errors=model_errors,
+            held_unchecked=len(claims),
         )
     observation = merge(runs)
     installed = _installed(observation)
     unobserved = tuple(f for f in cleared if installed is not None and not _ran(f, installed))
     clears = tuple(
         check_clear(project.name, f, observation) for f in cleared if f not in unobserved
+    )
+    held = tuple(
+        check_clear(project.name, f, observation)
+        for f in claims
+        if installed is None or _ran(f, installed)
     )
     coverage = {
         "sweep" if r.workload == "import_sweep.py" else "workload": r.coverage
@@ -507,16 +581,27 @@ def score_project(
         checked,
         unobserved,
         model_errors,
+        held,
+        len(claims) - len(held),
+    )
+
+
+def _held(finding: Finding) -> bool:
+    """An open alert whose vulnerable modules the scan calls never loaded, without clearing it."""
+    return (
+        finding.verdict is None
+        and finding.evidence is not None
+        and any(note.startswith(NEVER_LOADED) for note in finding.evidence.notes)
+        and bool(relevant_modules(finding))
     )
 
 
 def count_model_errors(scan: Mapping[str, Any]) -> int:
-    """Model calls with no answer in a saved scan, reviews and picks: an API error or a refusal."""
+    """Model calls with no answer in a saved scan, reviews and picks: an API error, a refusal, or
+    a budget that was already spent."""
     stops = (scan.get("traces") or {}).get("stops") or {}
     picks = sum(
-        any(
-            str(note).startswith(PICK_FAILED) for note in (f.get("evidence") or {}).get("notes", ())
-        )
+        any(str(note).startswith(_NO_ANSWER) for note in (f.get("evidence") or {}).get("notes", ()))
         for f in scan.get("findings") or ()
     )
     return int(stops.get("model_error", 0)) + picks
@@ -545,9 +630,10 @@ def score(
     projects: Sequence[ProjectResult],
     advisories: str = "the live OSV API",
     failed: Sequence[FailedProject] = (),
+    scope: str = "",
 ) -> BenchResult:
     groups = group_clears(c for p in projects for c in p.clears)
-    return BenchResult(role, tuple(projects), groups, advisories, tuple(failed))
+    return BenchResult(role, tuple(projects), groups, advisories, tuple(failed), scope)
 
 
 def _pct(value: float) -> str:
@@ -592,6 +678,45 @@ def _tier_section(result: BenchResult) -> list[str]:
             f"| {tier.wrong_groups} | {_pct(tier.group_bound)} | {_pct(tier.clear_bound)} |"
         )
     return lines
+
+
+def _never_loaded_section(result: BenchResult) -> list[str]:
+    """The second figure (ADR 0028): the analysis checked where the scan did not trust it alone."""
+    held = result.held
+    rows = [("Left open", held)]
+    if result.mixed:
+        rows += [(f"Left open, {selection}", tier) for selection, tier in held.tiers]
+    rows.append(("Left open and cleared together", result.never_loaded))
+    lines = [
+        "",
+        "## Never loaded, but left open",
+        "",
+        'For these alerts vexproof says "never loaded by your code" and still does not clear'
+        " them. This checks that claim. It is **not** a false-clear rate: nobody was told that"
+        " these are safe (ADR 0028).",
+        "",
+        "| Alerts | Checked | Groups | Wrong | Wrong groups | Upper bound per group |",
+        "| --- | --- | --- | --- | --- | --- |",
+        *(
+            f"| {name} | {len(r.clears)} | {len(r.groups)} | {r.wrong_clears} | {r.wrong_groups} "
+            f"| {_pct(r.group_bound)} |"
+            for name, r in rows
+        ),
+    ]
+    if result.held_unchecked:
+        lines += [
+            "",
+            f"{result.held_unchecked} more had no run that installed their package version, so"
+            " nothing could check them.",
+        ]
+    wrong = [
+        f"- {c.project}: {c.finding.advisory.id} in {c.finding.package.name} "
+        f"{c.finding.package.version}: "
+        + (f"loaded {', '.join(c.loaded[:5])}" if c.contradicted else "labelled reachable")
+        for c in held.clears
+        if held.is_wrong(c)
+    ]
+    return lines + (["", *wrong] if wrong else [])
 
 
 def _failed_section(result: BenchResult) -> list[str]:
@@ -702,6 +827,7 @@ def render_markdown(result: BenchResult) -> str:
         + " Bounds are approximate 95% upper bounds on the false-clear rate, assuming"
         " independent units; the per-group bound is the headline (ADR 0019).",
         "",
+        *([f"Projects: {result.scope}.", ""] if result.scope else []),
         "| Measure | Result |",
         "| --- | --- |",
         f"| Projects | {len(result.projects)} |",
@@ -733,6 +859,7 @@ def render_markdown(result: BenchResult) -> str:
         "A clear counts as not contradicted, not as proven: code no run exercised goes unseen,"
         " so read the bounds with the coverage figures below.",
         *_tier_section(result),
+        *_never_loaded_section(result),
         *_failed_section(result),
         "",
         "| Project | Selection | Alerts | Open | Clears | Groups touched | Contradicted "
@@ -825,6 +952,9 @@ def to_json(result: BenchResult) -> dict[str, Any]:
         "wrong_groups": result.wrong_groups,
         "group_upper_bound": result.group_bound,
         "clear_upper_bound": result.clear_bound,
+        "scope": result.scope,
+        "never_loaded_left_open": _claims_json(result.held) | {"unchecked": result.held_unchecked},
+        "never_loaded_all": _claims_json(result.never_loaded),
         "model_errors": dict(result.model_errors),
         "failed": [
             {"name": f.project.name, "selection": f.project.selection, "error": f.error}
@@ -874,6 +1004,27 @@ def to_json(result: BenchResult) -> dict[str, Any]:
             }
             for g in result.groups
         ],
+    }
+
+
+def _claims_json(claims: BenchResult) -> dict[str, Any]:
+    return {
+        "alerts": len(claims.clears),
+        "groups": len(claims.groups),
+        "wrong": [
+            f"{c.project}:{c.finding.advisory.id}" for c in claims.clears if claims.is_wrong(c)
+        ],
+        "wrong_groups": claims.wrong_groups,
+        "group_upper_bound": claims.group_bound,
+        "by_selection": {
+            selection: {
+                "alerts": len(tier.clears),
+                "groups": len(tier.groups),
+                "wrong_groups": tier.wrong_groups,
+                "group_upper_bound": tier.group_bound,
+            }
+            for selection, tier in claims.tiers
+        },
     }
 
 

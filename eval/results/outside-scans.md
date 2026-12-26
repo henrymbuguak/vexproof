@@ -50,6 +50,10 @@ On the six tuning projects the packages, alerts and clears are the same before a
   package. Its documentation build does use it, through `mkdocs.yml` and `netlify.toml`, which
   vexproof does not read (ADR 0027).
 - **Eleven of the 12 projects have no clear at all.** In all 12, code that the project reaches loads
-  modules by a computed name, which blocks every module-level clear. Often it is in a library or a
-  development tool (pytest, IPython, anyio); in nine, the project's own code does it too. If
-  the held-out projects are alike, their bound will rest on few clears.
+  modules by a computed name, which blocks every module-level clear. Each
+  project reaches between 5 and 37 libraries that do it, setuptools, PyYAML and Jinja2 most often; in
+  nine, the project's own code does it too. A rule for names with a fixed start, such as
+  `"plugins." + name`, would be safe, but it covers about 10% of these imports and unblocks no project
+  by itself, so none was added. If
+  the held-out projects are alike, their bound will rest on few clears, so the evaluation also checks
+  the alerts called never loaded but left open: 96 here, in 66 groups (ADR 0028).

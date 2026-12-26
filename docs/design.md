@@ -756,6 +756,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 
 - [x] Make `vexproof bench` ready for one unrepeatable run: a failed project no longer loses the others, projects picked by hand are reported apart, and a wrong clear still gets a bound
 - [x] Scan 12 projects outside the benchmark and fix what goes wrong: no crash, and four faults in the inventory (`eval/results/outside-scans.md`)
+- [x] Fix the evaluation's rules in public before it runs (ADR 0028): the false-clear rate on all 36 held-out projects without a model, reachable verdicts on 10 chosen by commit SHA under a $15 cap, and a second figure for the alerts called never loaded but left open
 - [ ] Run the held-out evaluation once and publish the numbers unchanged
 - [ ] Write the README, threat model and benchmark documentation
 - [ ] Record the demo and publish the first two write-ups

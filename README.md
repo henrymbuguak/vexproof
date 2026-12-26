@@ -627,6 +627,12 @@ it gives the same 35 clears as a scan with a model. Only the reachable verdicts 
 A project that fails is named in the report and counted in no figure, and projects picked by hand are
 reported apart from those chosen by rule.
 
+The report has a second figure, which is not a false-clear rate. For many open alerts vexproof says
+"never loaded by your code" but does not clear them, because something could load a module it cannot
+see. `bench` checks that claim against the same runs: on the tuning set, 33 alerts in 15 groups, none
+wrong (upper bound 18.1% per group). [ADR 0028](docs/adr/0028-evaluation-rules.md) fixes how the
+held-out evaluation will run. With `--model`, `--max-usd` caps what all its scans together can spend.
+
 ## Limitations
 
 - **Python only**, for packages from PyPI. vexproof scans local directories and public GitHub

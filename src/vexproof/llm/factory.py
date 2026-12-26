@@ -14,6 +14,7 @@ from vexproof.llm.meta import MetaTransport
 from vexproof.llm.pricing import price_lookup
 from vexproof.llm.recording import Mode, RecordingTransport
 from vexproof.llm.route import PurposeRouter
+from vexproof.llm.spending import Spending
 from vexproof.llm.structured import StructuredCaller
 from vexproof.llm.types import Effort, ModelError, Transport, is_local_endpoint
 
@@ -95,6 +96,7 @@ def build_stack(
     config: ModelConfig,
     live: Transport | None = None,
     live_trace: Transport | None = None,
+    spending: Spending | None = None,
 ) -> ModelStack:
     """Budget -> router by purpose -> recording -> live transport, one per model. `live` and
     `live_trace` let tests inject scripted transports."""
@@ -120,7 +122,7 @@ def build_stack(
             model=trace_model,
         )
     price_of, prices = price_lookup(config.price_input_per_m, config.price_output_per_m)
-    budget = BudgetTransport(PurposeRouter(recorder, routes), config.max_tokens, price_of)
+    budget = BudgetTransport(PurposeRouter(recorder, routes), config.max_tokens, price_of, spending)
     caller = StructuredCaller(budget, effort=config.effort)
     separate = bool(routes) or trace_effort != config.effort
     return ModelStack(

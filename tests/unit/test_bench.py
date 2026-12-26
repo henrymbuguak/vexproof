@@ -10,7 +10,7 @@ import yaml
 
 from tests.report_fixtures import DJANGO, PILLOW, finding
 from tests.unit.test_evaluate import _cleared
-from vexproof.domain import Candidate, Level, Package, Verdict
+from vexproof.domain import Candidate, Finding, Level, Package, Verdict
 from vexproof.errors import IngestError
 from vexproof.evaluate import bench
 from vexproof.evaluate.score import Observation, ScanRecord
@@ -517,9 +517,78 @@ def test_failed_model_calls_are_counted() -> None:
             {"evidence": None},
         ],
     }
-    assert bench.count_model_errors(scan) == 3
+    assert bench.count_model_errors(scan) == 4  # a call the budget did not allow counts too
     assert bench.count_model_errors({"findings": []}) == 0
     shop = replace(_one("shop", "hand", "PIL.ImageMath", ("PIL",)), model_errors=3)
     result = bench.score("tuning", [shop])
     assert "| Model calls with no answer | 3 (shop 3) |" in bench.render_markdown(result)
     assert bench.to_json(result)["model_errors"] == {"shop": 3}
+
+
+def _never_loaded(advisory: str, module: str) -> Finding:
+    """An open alert the scan calls never loaded, held back by a computed import."""
+    cleared = _cleared(advisory, module)
+    assert cleared.evidence is not None
+    note = f"never loaded by your code: {module}; not cleared because a library imports by name"
+    evidence = cleared.evidence.model_copy(update={"notes": (note,)})
+    held: Finding = cleared.model_copy(
+        update={"verdict": None, "justification": None, "evidence": evidence}
+    )
+    return held
+
+
+def test_never_loaded_alerts_left_open_are_checked_apart_from_the_clears() -> None:
+    project = bench.BenchProject("shop", "https://github.com/o/shop", "a" * 40, "tuning", "hand")
+    record = ScanRecord(
+        findings=(
+            _cleared("GHSA-ok", "PIL.ImageMath"),
+            _never_loaded("GHSA-held", "PIL.ImageCms"),
+            _never_loaded("GHSA-wrong", "PIL.TarIO"),
+            _never_loaded("GHSA-labelled", "PIL.WalImageFile"),
+            finding("GHSA-open"),
+        )
+    )
+    label = bench.Label(
+        "GHSA-labelled", frozenset({"GHSA-labelled"}), "pillow", "reachable", "function"
+    )
+    run = _observation(("PIL", "PIL.TarIO"))
+    result = bench.score("tuning", [bench.score_project(project, record, (run,), [label])])
+    # the rate and the verdict rest on the clear alone: a wrong claim here was never acted on
+    assert (len(result.clears), result.wrong_clears, result.sound) == (1, 0, True)
+    assert result.group_bound == bench.upper_bound(1)
+    assert (len(result.held.clears), result.held.wrong_clears) == (3, 2)
+    assert result.held.group_bound == bench.upper_bound(3, 2)
+    assert (len(result.never_loaded.clears), result.never_loaded.wrong_groups) == (4, 2)
+    text = bench.render_markdown(result)
+    assert "| Left open | 3 | 3 | 2 | 2 | 98.3% |" in text
+    assert "- shop: GHSA-wrong in pillow 4.3.0: loaded PIL.TarIO" in text
+    assert "- shop: GHSA-labelled in pillow 4.3.0: labelled reachable" in text
+    data = bench.to_json(result)
+    assert data["never_loaded_left_open"]["wrong"] == ["shop:GHSA-wrong", "shop:GHSA-labelled"]
+    assert data["wrong_clears"] == 0
+
+    unchecked = bench.score("tuning", [bench.score_project(project, record, ())])
+    assert (len(unchecked.held.clears), unchecked.held_unchecked) == (0, 3)
+    assert "3 more had no run that installed" in bench.render_markdown(unchecked)
+
+
+def test_the_sample_is_the_rule_chosen_projects_with_the_lowest_commits() -> None:
+    def project(name: str, commit: str, selection: str = "rule-v3") -> bench.BenchProject:
+        repo = "https://github.com/o/r"
+        return bench.BenchProject(name, repo, commit * 40, "held-out", selection)
+
+    projects = (
+        project("c", "c"),
+        project("a", "a"),
+        project("hand", "0", "hand"),
+        project("b", "b"),
+    )
+    chosen, scope = bench.in_scope(projects, 2)
+    assert [p.name for p in chosen] == ["a", "b"]
+    assert scope.startswith("the 2 with the lowest commit SHA of 3 chosen by rule")
+    assert bench.in_scope(projects, None) == (projects, "")
+    text = bench.render_markdown(bench.score("held-out", [], scope=scope))
+    assert "Projects: the 2 with the lowest commit SHA" in text
+    for size in (0, 4):
+        with pytest.raises(IngestError, match="chosen by rule"):
+            bench.sample(projects, size)

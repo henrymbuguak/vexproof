@@ -21,6 +21,7 @@ from vexproof.static.levels import NOT_IN_EXECUTE_PATH
 from vexproof.static.modules import ModuleReach
 
 MODULE_NOT_LOADED = "module_not_loaded"
+NEVER_LOADED = "never loaded by your code"  # opens the note, whether or not the alert is cleared
 
 
 def relevant_modules(finding: Finding) -> set[str] | None:
@@ -55,15 +56,15 @@ def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
     shown = ", ".join(sorted(modules)[:4])
     ran = reach.built.get(finding.package)
     if ran is not None and (ran.named or not _used(finding, reach)):
-        note = f"never loaded by your code: {shown}; not cleared because {ran.reason}"
+        note = f"{NEVER_LOADED}: {shown}; not cleared because {ran.reason}"
         return _with(finding, notes=(*evidence.notes, note))
     if reach.blockers:
-        note = f"never loaded by your code: {shown}; not cleared because {reach.blockers[0]}"
+        note = f"{NEVER_LOADED}: {shown}; not cleared because {reach.blockers[0]}"
         return _with(finding, notes=(*evidence.notes, note))
     if evidence.native_changes:
         files = ", ".join(evidence.native_changes[:3])
         note = (
-            f"never loaded by your code: {shown}; not cleared because the fix also changes "
+            f"{NEVER_LOADED}: {shown}; not cleared because the fix also changes "
             f"compiled code ({files})"
         )
         return _with(finding, notes=(*evidence.notes, note))
@@ -72,7 +73,7 @@ def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
             "checks_passed": (*evidence.checks_passed, MODULE_NOT_LOADED),
             "notes": (
                 *evidence.notes,
-                f"never loaded by your code: {shown} (nothing your code loads imports it, names "
+                f"{NEVER_LOADED}: {shown} (nothing your code loads imports it, names "
                 "it in a string, or loads it through a framework rule)",
             ),
         }
