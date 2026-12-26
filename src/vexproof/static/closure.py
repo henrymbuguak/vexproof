@@ -76,12 +76,13 @@ def _relevant(names: Iterable[str], local: set[str]) -> set[str]:
     return {n for n in names if n.split(".")[0] not in STDLIB and n.split(".")[0] not in local}
 
 
-def _expand(
+def expand(
     roots: set[Package],
     index: ModuleIndex,
     trees: Mapping[Package, SourceTree],
     unresolved: set[str],
 ) -> set[Package]:
+    """`roots` and every package their modules import, directly or through others."""
     seen = set(roots)
     frontier = list(roots)
     while frontier:
@@ -125,8 +126,8 @@ def reachability(
         return hits
 
     production_roots = roots(project.production) | set(started)
-    result.production = _expand(production_roots, index, trees, result.unresolved_imports)
-    every = _expand(production_roots | roots(project.tests), index, trees, set())
+    result.production = expand(production_roots, index, trees, result.unresolved_imports)
+    every = expand(production_roots | roots(project.tests), index, trees, set())
     result.test_only = every - result.production
 
     if project.computed_dynamic_imports:

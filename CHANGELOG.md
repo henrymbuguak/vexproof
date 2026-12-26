@@ -16,6 +16,10 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Fixed
 
+- A package that a Dockerfile `RUN` step or a CI file runs is no longer cleared as never imported, and
+  nor is what that tool uses (ADR 0027). All six clears drafted in the Phase 3 live test were of this
+  kind: `pip`, which the site's Dockerfile runs. On the tuning set 11 clears go away, the ones that no
+  benchmark run could check. The 35 behind the published bound stay.
 - A path review now gets an answer when it asks about a class, a module, a name through the import
   that brings it in, or a method that a base class defines. Before, it was told "unknown function",
   and hostile text in the code could then say what the object was.
