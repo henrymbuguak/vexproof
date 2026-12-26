@@ -107,6 +107,18 @@ def from_sdist(
     return Unreadable("; ".join(reasons) or "no PKG-INFO, pyproject.toml, setup.cfg or setup.py")
 
 
+def from_project(files: dict[str, str], python: tuple[int, int]) -> Requires | Unreadable | None:
+    """What a source folder's own `pyproject.toml`, `setup.cfg` or `setup.py` requires, given its
+    text files by name; None when none of them says anything about dependencies."""
+    reasons: list[str] = []
+    for found in (_pyproject(files), _setup_cfg(files), _setup_py(files, python)):
+        if isinstance(found, Requires):
+            return found
+        if found is not None:
+            reasons.append(found.reason)
+    return Unreadable("; ".join(reasons)) if reasons else None
+
+
 _TOP_SUFFIXES = (".txt", ".in", ".cfg", ".toml", ".py")
 _SCANNED_SUFFIXES = (".py", ".cfg", ".toml", ".json", ".ini", ".yaml", ".yml")
 _REQUIREMENT_KEYS = (b"install_requires", b"extras_require")

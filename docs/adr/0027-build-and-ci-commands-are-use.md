@@ -36,7 +36,8 @@ bring in its computed imports, which would refuse every other clear in the proje
 - An alert on a build tool stays open, with a note that names the word and the file. It is not
   reported as reachable: running a tool does not show that the vulnerable function runs.
 - A word can match a script by chance (`echo pip`). That costs a clear, and never causes a wrong one.
-- Not read: Makefiles, `tox.ini`, Jenkinsfiles, pre-commit hooks, scripts elsewhere that a build
+- Not read: Makefiles, `tox.ini`, Jenkinsfiles, `netlify.toml`, plugins a tool loads from its own
+  settings (`mkdocs.yml`), pre-commit hooks, scripts elsewhere that a build
   step calls through another tool, and what a CI action does inside (`uses:`).
 - The file is evidence that a command exists, not which version of the tool it runs: a build may
   run the base image's pip and not the pinned one. The alert then stays open for no reason.

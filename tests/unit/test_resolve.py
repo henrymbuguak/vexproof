@@ -124,6 +124,16 @@ def test_files_for_other_pythons_platforms_or_yanked_are_not_candidates() -> Non
     assert installed(index, "lib") == {"lib": "1.0"}
 
 
+def test_a_yanked_release_is_installed_only_when_its_exact_version_is_named() -> None:
+    index = FakeIndex()
+    index.add("grpcio", "1.44.0")
+    index.add("grpcio", "1.45.0", yanked=True)
+    index.add("client", "1.0", ["grpcio>=1.40"])
+    assert installed(index, "grpcio==1.45.0", "client")["grpcio"] == "1.45.0"
+    assert installed(index, "grpcio==1.*")["grpcio"] == "1.44.0"
+    assert installed(index, "client")["grpcio"] == "1.44.0"
+
+
 def test_a_manylinux_wheel_for_the_projects_python_is_a_candidate() -> None:
     index = FakeIndex()
     index.add("native", "1.0", tags=frozenset({Tag("cp38", "cp38", "manylinux2014_x86_64")}))

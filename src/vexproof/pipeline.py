@@ -23,10 +23,18 @@ from vexproof.evidence.clear import MODULE_NOT_LOADED, clear_by_module
 from vexproof.evidence.paths import registry_edges
 from vexproof.evidence.trace import PROMPT_VERSION as TRACE_PROMPT
 from vexproof.evidence.trace import Learned, Tracer, TraceRecord
-from vexproof.ingest.deploy_installs import deploy_requirements
+from vexproof.ingest.deploy_installs import deploy_requirements, installs_itself
 from vexproof.ingest.direct import direct_dependency_names
-from vexproof.ingest.inventory import Inventory, merge, not_locked, resolve_roots
+from vexproof.ingest.inventory import (
+    Inventory,
+    add_own,
+    merge,
+    not_locked,
+    resolve_roots,
+    without_ranges,
+)
 from vexproof.ingest.lockfiles import read_lockfiles
+from vexproof.ingest.own import own_requirements
 from vexproof.ingest.python import commit_cutoff, project_python
 from vexproof.ingest.requirements import RequirementsRead, read_requirements
 from vexproof.ingest.resolve import Index
@@ -127,27 +135,37 @@ def collect_inventory(
     if sbom_path:
         return Inventory(tuple(p.model_copy(update={"found": "sbom"}) for p in listed))
     listed = tuple(p.model_copy(update={"found": "syft"}) for p in listed)
+    listed, dropped = without_ranges(listed)
     read = read_requirements(repo)
     locked = read_lockfiles(repo)
     if index is None:
         _warn_unpinned(listed, read)
         return Inventory(
-            merge(listed, read, direct, locked=locked.packages), notes=tuple(locked.notes)
+            merge(listed, read, direct, locked=locked.packages), notes=(*locked.notes, *dropped)
         )
     cutoff = commit_cutoff(repo)
     python = project_python(repo, cutoff)
-    to_resolve, deploy = read, deploy_requirements(repo)
+    deploy = deploy_requirements(repo)
+    itself, extras = installs_itself(repo, read.files)
+    latest = python.versions[-1]
+    declared = (  # a lockfile already lists what the project's own metadata asks for
+        ()
+        if locked.files
+        else own_requirements(repo, (latest.major, latest.minor), extras, nested=not read.roots)
+    )
+    own = add_own(read, deploy, declared, needed=itself or not read.roots)
+    to_resolve, deploy = own.read, own.deploy
     if locked.files:  # the lock is the record; only what it does not name is resolved
-        to_resolve, deploy = not_locked(read, deploy, locked.names)
+        to_resolve, deploy = not_locked(to_resolve, deploy, locked.names)
     roots = resolve_roots(to_resolve, deploy, index=index, python=python, cutoff=cutoff)
     return Inventory(
-        merge(listed, read, direct, roots.packages, locked.packages),
-        blockers=roots.blockers,
+        merge(listed, read, direct | own.names, roots.packages, locked.packages),
+        blockers=(*own.blockers, *roots.blockers),
         python=str(python),
         cutoff=cutoff.isoformat(),
         unresolved=roots.unresolved,
         fallbacks=roots.fallbacks,
-        notes=(*locked.notes, *roots.notes),
+        notes=(*locked.notes, *dropped, *own.notes, *roots.notes),
     )
 
 

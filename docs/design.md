@@ -755,6 +755,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 ### Phase 5: Release (week 7)
 
 - [x] Make `vexproof bench` ready for one unrepeatable run: a failed project no longer loses the others, projects picked by hand are reported apart, and a wrong clear still gets a bound
+- [x] Scan 12 projects outside the benchmark and fix what goes wrong: no crash, and four faults in the inventory (`eval/results/outside-scans.md`)
 - [ ] Run the held-out evaluation once and publish the numbers unchanged
 - [ ] Write the README, threat model and benchmark documentation
 - [ ] Record the demo and publish the first two write-ups

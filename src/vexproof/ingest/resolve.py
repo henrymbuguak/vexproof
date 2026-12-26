@@ -216,6 +216,9 @@ class _Provider(AbstractProvider[_Requirement, _Candidate, str]):
         for version, files in sorted(self._versions(name).items(), reverse=True):
             if version in bad or not all(self._allows(r, version) for r in reqs):
                 continue
+            # pip installs a yanked release only when a requirement names that exact version
+            if files[0].yanked and not any(_names(r.specifier, version) for r in reqs):
+                continue
             matches.append(_Candidate(name, extras, version, files[0]))
         return matches
 
@@ -289,13 +292,15 @@ class _Provider(AbstractProvider[_Requirement, _Candidate, str]):
         python = Version(f"{self._target.python.major}.{self._target.python.minor}.0")
         by_version: dict[Version, list[IndexFile]] = {}
         for file in dated:
-            if file.yanked or not _python_ok(file.requires_python, python):
+            if not _python_ok(file.requires_python, python):
                 continue
             if file.kind == "wheel" and not (file.tags & self._tags):
                 continue
             by_version.setdefault(file.version, []).append(file)
         self._files[name] = {
-            v: sorted(fs, key=lambda f: (f.kind != "wheel", not f.has_metadata, f.filename))
+            v: sorted(
+                fs, key=lambda f: (f.yanked, f.kind != "wheel", not f.has_metadata, f.filename)
+            )
             for v, fs in by_version.items()
         }
         return self._files[name]
@@ -303,6 +308,14 @@ class _Provider(AbstractProvider[_Requirement, _Candidate, str]):
 
 def _pins(specifier: SpecifierSet, version: Version) -> bool:
     return any(s.operator in {"==", "==="} and s.contains(version, True) for s in specifier)
+
+
+def _names(specifier: SpecifierSet, version: Version) -> bool:
+    """A `==` or `===` for this one version, not a range such as `==3.2.*` (PEP 592)."""
+    return any(
+        s.operator in {"==", "==="} and "*" not in s.version and s.contains(version, True)
+        for s in specifier
+    )
 
 
 def _python_ok(requires_python: str | None, python: Version) -> bool:

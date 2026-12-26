@@ -13,6 +13,9 @@ and otherwise every one of the last three CPython minor versions released by the
 a deployment then could have run any of them (often one or two behind the newest), and the
 packages pip installs can differ by version (markers, `requires-python`). The inventory is
 their union, which can only add alerts, never a clear. Only Python 3 counts.
+
+A version lower than the package metadata allows is passed over: that file is for something else,
+such as a site that only builds the documentation.
 """
 
 from __future__ import annotations
@@ -70,9 +73,11 @@ def commit_cutoff(repo: Path, now: datetime | None = None) -> datetime:
 
 
 def project_python(repo: Path, cutoff: datetime) -> ProjectPython:
+    declared = _package_metadata(repo)
+    least = min(declared.versions) if declared else None
     for finder in (_runtime, _dockerfile, _package_metadata, _ci):
         found = finder(repo)
-        if found is not None:
+        if found is not None and (least is None or min(found.versions) >= least):
             return found
     released = sorted(
         (Version(v) for v, day in RELEASES.items() if day <= cutoff.date()),

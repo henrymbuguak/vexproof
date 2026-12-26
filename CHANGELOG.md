@@ -15,6 +15,18 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - The report counts model calls that got no answer, and a mistake in the dataset stops the run before
   any scan starts.
 
+### Fixed
+
+Found by scanning 12 projects outside the benchmark (`eval/results/outside-scans.md`):
+
+- A project that lists its packages only in its own `setup.py`, `setup.cfg` or `pyproject.toml` now has
+  them resolved. Before, vexproof missed most of them and gave no warning. On pretix it found 61
+  packages, with the wrong Django, and now finds 132. If the list cannot be read, no alert is cleared.
+- A yanked release that a project pins exactly is accepted, as pip does. Before, one such pin left a
+  whole requirements file unresolved and blocked every clear.
+- A range such as `Django==3.2.*` in a setup script is no longer reported as version `3.2.`.
+- A `runtime.txt` or Dockerfile with a Python version that the project's metadata rules out is ignored.
+
 ## 0.5.0 - Phase 4: attacked on purpose
 
 Claude becomes the default model, and vexproof has been attacked with hostile text at every place a
