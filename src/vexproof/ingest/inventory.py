@@ -25,6 +25,7 @@ from packaging.utils import canonicalize_name
 
 from vexproof.domain import Package
 from vexproof.domain.models import Found
+from vexproof.ingest.own import OwnRequirements
 from vexproof.ingest.python import ProjectPython
 from vexproof.ingest.requirements import RequirementsRead
 from vexproof.ingest.resolve import Index, Target, resolve
@@ -72,6 +73,68 @@ def merge(
             found=how,
         )
     return tuple(sorted(found.values(), key=lambda p: (p.name, p.version)))
+
+
+def without_ranges(listed: Iterable[Package]) -> tuple[tuple[Package, ...], tuple[str, ...]]:
+    """Syft's packages without those it read from a range: it reports `Django==3.2.*` in a setup
+    script as version `3.2.`, which no release has. With a note naming what was dropped."""
+    packages = tuple(listed)
+    ranges = sorted({p.name for p in packages if p.version.endswith(".")})
+    kept = tuple(p for p in packages if not p.version.endswith("."))
+    note = f"{', '.join(ranges)}: Syft read a range such as ==1.2.* as a version; left out"
+    return kept, (note,) if ranges else ()
+
+
+@dataclass(frozen=True, slots=True)
+class OwnAdded:
+    read: RequirementsRead
+    deploy: dict[str, list[str]]
+    names: frozenset[str]  # packages the project itself declares
+    blockers: tuple[str, ...]
+    notes: tuple[str, ...]
+
+
+def add_own(
+    read: RequirementsRead,
+    deploy: Mapping[str, list[str]],
+    declared: Iterable[OwnRequirements],
+    *,
+    needed: bool,
+) -> OwnAdded:
+    """Add what the project's own metadata requires to what is resolved.
+
+    With no requirements file the metadata is a root of its own. Beside one, only the packages
+    that file does not name are added, to be installed with it: compiled pins stay as they are.
+    `needed` says that the project itself is what gets installed, or that nothing else lists its
+    packages, so metadata that cannot be read must block.
+    """
+    roots, rest = dict(read.roots), {f: list(reqs) for f, reqs in deploy.items()}
+    names: set[str] = set()
+    blockers: list[str] = []
+    notes: list[str] = []
+    for own in declared:
+        if own.unreadable is not None:
+            what = f"the packages {own.file} installs could not be read ({own.unreadable})"
+            # a setup script that takes its list from a requirements file adds nothing to that file
+            if needed and not own.mentions & set(read.files):
+                blockers.append(f"{what}, so the inventory may be missing some")
+            else:
+                notes.append(f"{what}; the project's other files list its packages")
+            continue
+        names |= own.names
+        if not read.roots:
+            if own.lines:
+                roots[own.file] = list(own.lines)
+        elif added := own.without(read.names):
+            rest[own.file] = added
+        if own.left_out:
+            notes.append(
+                f"no file read here installs the extras {', '.join(own.left_out)} of {own.file}; "
+                "left out"
+            )
+    return OwnAdded(
+        replace(read, roots=roots), rest, frozenset(names), tuple(blockers), tuple(notes)
+    )
 
 
 def not_locked(

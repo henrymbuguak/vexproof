@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+from collections.abc import Iterable
 from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
@@ -26,6 +27,10 @@ _SKIP_DIRS = frozenset(
 _NOT_DEPLOY = re.compile(r"test|lint|(^|[_.-])ci([_.-]|$)|dev|docs|check|format", re.I)
 _PIP = re.compile(
     r"(?:^|[;&|(]\s*|\s)(?:\S*/)?(?:pip3?(?:\.\d+)?|python3?(?:\.\d+)?\s+-m\s+pip)\s+install\b"
+)
+# The project's own folder as an install argument: `.`, `./src`, `".[mysql]"`, `../src/`.
+_ITSELF = re.compile(
+    r"""(?:^|\s|=)["']?\.{1,2}(?:/[\w./-]*)?(?:\[(?P<extras>[^\]]*)\])?["']?(?=\s|$)"""
 )
 # Options that take a value, which must not be read as a requirement.
 _VALUED = {
@@ -50,6 +55,24 @@ def deploy_requirements(repo: Path) -> dict[str, list[str]]:
         if reqs:
             found[path.relative_to(repo).as_posix()] = reqs
     return found
+
+
+def installs_itself(repo: Path, requirement_files: Iterable[str] = ()) -> tuple[bool, set[str]]:
+    """Whether a deploy or requirements file installs the project from its folder, and the extras
+    it asks for: `pip install -e ".[mysql]"`."""
+    commands = []
+    for path in _deploy_files(repo):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for command in _commands(path, text):
+            commands += [
+                re.split(r"&&|\|\||;|\|", command[m.end() :], maxsplit=1)[0]
+                for m in _PIP.finditer(command)
+            ]
+    for name in requirement_files:
+        commands += (repo / name).read_text(encoding="utf-8", errors="replace").splitlines()
+    found = [m for command in commands for m in _ITSELF.finditer(command.split(" #", 1)[0])]
+    extras = {e.strip() for m in found for e in (m["extras"] or "").split(",") if e.strip()}
+    return bool(found), extras
 
 
 def _deploy_files(repo: Path) -> list[Path]:

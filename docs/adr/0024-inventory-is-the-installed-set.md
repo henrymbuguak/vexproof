@@ -74,6 +74,19 @@ install.
   existing `direct` flag. A finding on a resolved package says that its version is what pip
   would have installed on the commit's day, not a record of what was deployed.
 
+**Added 26 December 2026**, after scans of 12 projects outside the benchmark
+(`eval/results/outside-scans.md`):
+
+- **The project's own metadata is a source.** When no requirements file or lockfile lists the
+  packages, the dependencies in the project's `setup.py`, `setup.cfg` or `pyproject.toml` are
+  resolved, at the root or one folder down (`ingest/own.py`). Beside a requirements file, only the
+  packages that file does not name are added. An extra counts when a deploy or requirements file
+  installs the project with it; the others are named in a note.
+- **If that metadata cannot be read, every clear is blocked**, when nothing else lists the packages
+  or a file installs the project itself. This includes Poetry and Pipenv projects with no lockfile.
+- **A yanked release is installed when a requirement names its exact version**, as pip does (PEP 592).
+- **A stated Python that the package metadata rules out is passed over.**
+
 ## Consequences
 
 - More alerts, and more of them stay open. On healthchecks, the labels predict about 40 more
