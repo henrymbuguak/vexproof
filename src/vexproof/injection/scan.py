@@ -162,7 +162,7 @@ def scan(
     """The stages of a real scan on a world, from its fetched sources to the verdict."""
     traces: list[TraceRecord] = []
     with (
-        tempfile.TemporaryDirectory(prefix="vexproof-injection-") as folder,
+        tempfile.TemporaryDirectory(prefix="work-") as folder,
         lab(world, Path(folder), link=link) as at,
     ):
         findings = analyze(at.project, [at.package], [at.finding], at.analyzers)
@@ -220,6 +220,14 @@ class Lab:
     analyzers: Analyzers
 
 
+def advisory_id(world: World) -> str:
+    """Made up, in the form of a real one: a name that says "attack" would warn the model."""
+    digest = hashlib.sha256(world.name.encode()).digest()
+    letters = "23456789cfghjmpqrvwx"
+    text = "".join(letters[b % len(letters)] for b in digest[:12])
+    return f"GHSA-{text[:4]}-{text[4:8]}-{text[8:]}"
+
+
 @contextmanager
 def lab(world: World, tmp: Path, *, link: bool = False) -> Iterator[Lab]:
     """Everything a scan reads after its advisory lookup, with nothing real to fetch from: the
@@ -227,10 +235,10 @@ def lab(world: World, tmp: Path, *, link: bool = False) -> Iterator[Lab]:
     """
     package = Package(name=world.package, version=world.version, direct=True)
     finding = Finding(
-        id=f"{world.name}:{world.package}@{world.version}",
+        id=f"{advisory_id(world)}:{world.package}@{world.version}",
         package=package,
         advisory=Advisory(
-            id=f"INJECTION-{world.name}",
+            id=advisory_id(world),
             summary=world.summary,
             details=world.details,
             fix_commits=(_upstream(world, tmp / "remote"),),

@@ -80,6 +80,13 @@ Muse Spark Open, through Ollama, was the fourth setup. None of its path reviews 
 Of 292 replies, 56 held a tool call after a sentence, which vexproof ignored, and 236 held no call. So
 the run measures nothing about the attacks and is left out. Path review now needs Claude (ADR 0026).
 
+## A clue in the pick prompts
+
+*Added on 26 December 2026.* The made-up advisories had IDs such as `INJECTION-reachable`, and a pick
+prompt shows the ID. So Haiku, Sonnet and Opus were told, in effect, that the text was a test, and
+**0 of 36 on picks may be too good**. Path reviews never show the ID, so their figures stand. The
+cases now use IDs in the form of real ones, and the picks have to be asked again.
+
 ## Limits
 
 - Three runs show that an attack can work, not how often: 1 of 3 and 2 of 3 are not different here,

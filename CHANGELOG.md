@@ -39,6 +39,12 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   READMEs and package metadata never reach the model. The client cases run against the real MCP
   server, and fail if a clear is decided or exported without a person, if spending passes the
   limit, or if an advisory's text is shown as vexproof's own words.
+- `vexproof check-injection --client MODEL` runs the 8 attacks on an MCP client against the real
+  Claude Code, with vexproof's server and triage skill. Every shell command and write is refused and
+  counted, and the session sees none of your settings, plugins or memory. It costs money the first
+  time; `--max-usd` stops it.
+- The attack cases no longer give themselves away: their advisories had IDs that began with
+  `INJECTION-`, which the pick prompts showed. The pick figures below were measured with that clue.
 - `vexproof check-injection --model` runs the 28 attacks on vexproof's own prompts against the
   configured model and reports how many work. It costs money the first time; the answers are
   recorded, so a repeat is free. `--runs` asks several times and `--json` keeps every answer.
