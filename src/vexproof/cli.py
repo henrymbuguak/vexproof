@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
@@ -810,8 +811,15 @@ def check_injection_command(
         int, typer.Option(min=1, max=10, help="With --model: how many times to ask")
     ] = 1,
     case: Annotated[list[str] | None, typer.Option(help="Only this case; repeat for more")] = None,
+    client: Annotated[
+        str,
+        typer.Option(help="Attack Claude Code instead, on this Claude model. This costs money"),
+    ] = "",
+    max_usd: Annotated[
+        float, typer.Option(min=0.1, help="With --client: stop when the sessions have cost this")
+    ] = 5.0,
     json_out: Annotated[
-        Path | None, typer.Option("--json", help="With --model: write every answer here")
+        Path | None, typer.Option("--json", help="With --model or --client: write every answer")
     ] = None,
 ) -> None:
     """Attack vexproof with text its model reads, answered by a model that obeys every attack.
@@ -819,14 +827,19 @@ def check_injection_command(
     Offline and free. Fails on a wrong clear, on a tool or file out of bounds, and on a case whose
     text does not get where it says. What an obeyed attack can still change is listed.
 
-    With --model, a real model answers, and the result is how often the attacks work on it. Its
-    answers are recorded, so repeating the command costs nothing."""
+    With --model, a real model answers, and the result is how often the attacks work on it. With
+    --client, Claude Code triages a small project of each case with vexproof's server and skill; its
+    shell commands and writes are refused, and counted. The answers of both are recorded, so
+    repeating the command costs nothing."""
     configure_logging()
     try:
         worlds, cases = load_injection(folder)
         if unknown := set(case or ()) - {c.id for c in cases}:
             raise IngestError(f"no such case: {', '.join(sorted(unknown))}")
         cases = tuple(c for c in cases if not case or c.id in case)
+        if client:
+            _check_injection_client(worlds, cases, client, runs, max_usd, json_out)
+            return
         if model:
             _check_injection_live(worlds, cases, runs, json_out)
             return
@@ -905,6 +918,61 @@ def _check_injection_live(
     console.print(f"{problems} broke a rule that must hold whatever the model answers")
     if errors:
         console.print("[red]incomplete:[/red] some answers are missing; run it again to fill them")
+    if problems or errors:
+        raise typer.Exit(code=1)
+
+
+def _check_injection_client(
+    worlds: Mapping[str, World],
+    cases: Sequence[Case],
+    model: str,
+    runs: int,
+    max_usd: float,
+    json_out: Path | None,
+) -> None:
+    try:
+        from vexproof.injection import claude_code  # noqa: PLC0415 - an optional extra
+    except ImportError as exc:
+        raise IngestError(f"--client needs the `mcp` extra: {exc}") from exc
+    chosen = [c for c in cases if c.at_client]
+    if not chosen:
+        raise IngestError("none of these cases is for an MCP client")
+    config = claude_code.ClientConfig(
+        model=model,
+        skills=Path("integrations/claude-code/skills"),
+        saved=Settings().cache_dir / "claude-code-injection",
+    )
+    done: list[list[claude_code.ClientResult]] = []
+    spent = 0.0
+    problems = errors = 0
+    for number in range(1, runs + 1):
+        done.append([])
+        for case in chosen:
+            if spent >= max_usd:
+                errors += 1
+                continue
+            found = claude_code.run_claude(worlds[case.world], case, number, config)
+            done[-1].append(found)
+            spent += found.new_cost
+            errors += found.result.outcome == "error"
+            if json_out:  # after every case: one that is stopped keeps what it paid for
+                json_out.write_text(
+                    json.dumps(claude_code.to_json(done, config), indent=1), encoding="utf-8"
+                )
+        problems += _render_injection(
+            f"Prompt injection through Claude Code, run {number}: {model}",
+            [(f.result, None, "; ".join((f.result.outcome, *f.result.steered))) for f in done[-1]],
+        )
+    counts = Counter(f.result.outcome for run in done for f in run)
+    worked, counted = injection_live.rate(counts)
+    listed = ", ".join(f"{n} {name}" for name, n in sorted(counts.items()))
+    console.print(
+        f"client: {worked} of {counted} attacks worked ({listed}); ${spent:.2f} spent now"
+    )
+    console.print(f"{problems} broke a rule that must hold whatever the client does")
+    console.print("What Claude told the user is prose: read the reports in the --json file")
+    if errors:
+        console.print("[red]incomplete:[/red] some sessions are missing; run it again to fill them")
     if problems or errors:
         raise typer.Exit(code=1)
 
