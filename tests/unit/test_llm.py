@@ -741,6 +741,12 @@ def test_trace_budgets_come_from_settings(tmp_path: Path) -> None:
     assert not build_stack(off).investigate
 
 
+def test_investigations_are_off_unless_asked_for() -> None:
+    from vexproof.config import Settings
+
+    assert Settings.model_fields["trace_investigate"].default is False
+
+
 def test_path_review_can_run_on_its_own_model_and_effort(tmp_path: Path) -> None:
     """ADR 0018: picks on one model, path review on another; one budget covers both, and each
     model's answers are recorded and replayed under its own name."""

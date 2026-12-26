@@ -592,6 +592,9 @@ class CodeIndex:
         self._setter_names: dict[str, set[str]] = {}  # setter method -> attributes it sets
         self._built = False
         self._lock = threading.RLock()
+        # one scan asks for the same callers in every search, thousands of times each: they depend
+        # on the code alone, which does not change while the index lives
+        self._mentions: dict[tuple[str, str], list[tuple[Scope, Site, Certainty]]] = {}
         # framework routes found in project code: (caller, line, callee) -> (rule, explanation)
         self.rule_edges: dict[tuple[str, int, str], tuple[str, str]] = {}
         # for a rule edge that enters a method of a known object (a routed view), the classes
@@ -957,9 +960,19 @@ class CodeIndex:
 
     def callers(self, target: Scope) -> list[tuple[Scope, Site, Certainty]]:
         """(scope, site, certainty) for every mention of `target` in reachable code."""
+        key = (target.qualname, target.kind)
+        if key not in self._mentions:
+            self._mentions[key] = self._find_mentions(target)
+        return [  # where a rule says what the receiver is, a match by name alone does not count
+            (scope, site, how)
+            for scope, site, how in self._mentions[key]
+            if how == "certain" or (scope.qualname, site.line) not in self.rule_receivers
+        ]
+
+    def _find_mentions(self, target: Scope) -> list[tuple[Scope, Site, Certainty]]:
         self._build()
         found: dict[tuple[str, int], tuple[Scope, Site, Certainty]] = {}
-        for name in self._candidate_names(target):
+        for name in sorted(self._candidate_names(target)):  # the same result in every run
             for qualname, site in self._by_name.get(name, []):
                 if qualname == target.qualname:
                     continue
@@ -970,8 +983,6 @@ class CodeIndex:
                 if how is None:
                     continue
                 key = (qualname, site.line)
-                if how == "possible" and key in self.rule_receivers:
-                    continue  # the rule says what the receiver is
                 if key not in found or (how == "certain" and found[key][2] != "certain"):
                     found[key] = (scope, site, how)
         return sorted(found.values(), key=lambda item: (item[0].qualname, item[1].line))

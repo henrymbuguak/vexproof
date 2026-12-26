@@ -12,10 +12,14 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   "never loaded by your code" and still leaves open were loaded in a run or labelled reachable.
 - `vexproof bench --sample N` scores only the N projects chosen by rule with the lowest commit SHA.
 - `vexproof bench --max-usd N` stops paying for model calls at that many dollars, across projects and
-  restarts. A project cut short by it is reported as failed.
+  restarts, and replaces the token limit of each scan. A project cut short by it is reported as failed.
 
 ### Changed
 
+- A scan with a model no longer investigates functions with no candidate path, unless
+  `VEXPROOF_TRACE_INVESTIGATE=true` or `bench --investigate` asks for it. On the tuning set 106
+  investigations changed no verdict and were about a fifth of the cost. `investigate_alert` in the MCP
+  server is unchanged.
 - `vexproof bench` goes on when a project fails. The report names the project and the error, leaves it
   out of every figure, and the command exits with code 2. Before, one failure lost the whole run.
 - When a run mixes projects chosen by rule with projects picked by hand, `vexproof bench` reports each
@@ -25,6 +29,9 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   any scan starts.
 
 ### Fixed
+
+- A scan with a model could spend most of its time finding the same callers again and again. The proof
+  stage took 33 minutes on one tuning project and now takes under 90 seconds, with the same verdicts.
 
 Found by scanning 12 projects outside the benchmark (`eval/results/outside-scans.md`):
 

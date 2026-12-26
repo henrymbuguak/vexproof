@@ -24,8 +24,8 @@ these rules:
    rule whose pinned commits have the lowest SHA (`vexproof bench --sample 10`). The pins were
    published before this rule, and a SHA says nothing about the code. Reviews run at the default
    models and effort, without investigations, which changed no verdict on the tuning set
-   (`--no-investigate`, `eval/results/phase2-investigation-tuning.md`). Spending stops at $15
-   (`--max-usd 15`).
+   (`eval/results/phase2-investigation-tuning.md`) and are off by default from `v1.0.0`. Spending
+   stops at $15 (`--max-usd 15`).
 3. **A second figure checks the analysis where vexproof did not rely on it.** For many open alerts
    the scan says "never loaded by your code" and still does not clear them. The same runs and labels
    check that claim, with the same groups and bounds. It is reported under its own name, never added
@@ -41,8 +41,32 @@ these rules:
 7. **The runs belong to a separate session** (the dataset's `HELD-OUT.md`), after the labels are sealed.
    The 25 projects chosen by rule have labels before the seal; which of the other 11 do is stated.
 
+## Commands
+
+The false-clear rate and the second figure, on all 36 projects:
+
+```bash
+uv run vexproof bench DATASET --role held-out --release --no-model \
+  --scans .vexproof-cache/held-out --markdown held-out.md --json held-out.json
+```
+
+The reachable verdicts, on 10 projects. The models are named, so that no setting on the computer that
+runs it can change them:
+
+```bash
+VEXPROOF_MODEL_API=anthropic VEXPROOF_MODEL=claude-haiku-5-5 VEXPROOF_MODEL_EFFORT=high \
+  VEXPROOF_TRACE_MODEL=claude-sonnet-5-5 VEXPROOF_TRACE_EFFORT=high \
+  uv run vexproof bench DATASET --role held-out --release --sample 10 \
+  --model --no-investigate --max-usd 15 \
+  --scans .vexproof-cache/held-out --markdown held-out-reviews.md --json held-out-reviews.json
+```
+
 ## Consequences
 
+- With `--max-usd`, the cap in dollars replaces the token limit of each scan (1,000,000 by default).
+  Three of the six tuning projects need more than that for picks and reviews (five with
+  investigations), so the default would have cut them short; the published tuning runs raised it by
+  hand.
 - The evaluation costs about $10 instead of about $46. The reachable figures rest on fewer projects,
   and the report says so.
 - On the tuning set the second figure covers 33 alerts in 15 groups, none wrong (18.1% per group), and

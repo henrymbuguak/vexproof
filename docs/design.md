@@ -179,7 +179,7 @@ Model use grows in five places, and each one is admitted only because a determin
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Pick the vulnerable functions (per alert) | One call per alert | Unchanged, on Claude with structured outputs | Each name is a candidate; quote is in the advisory | Smallest that passes `check-model` | Phase 0 |
 | 2 | Review uncertain hops (per target) | JSON-action loop | Same loop on native tools, with `accept_path` | Accepted path re-verified hop by hop | Smallest that passes, escalating | Phase 2 |
-| 3 | Investigate targets with no candidate path | No model call | Same loop proposes typed edges the call index cannot see | Edge-specific check in the cited file, anchored in reached code | Same as 2 | Phase 2 |
+| 3 | Investigate targets with no candidate path | No model call | Same loop proposes typed edges the call index cannot see | Edge-specific check in the cited file, anchored in reached code. Off by default since Phase 5: 106 on the tuning set changed no verdict | Same as 2 | Phase 2 |
 | 4 | Map a fix onto the installed version | Alert left open | Built without the model: the function that held the code before a rename or move is found by body similarity (`static/drift.py`) | Function exists in the installed version; body similarity to the pre-fix code above a threshold. Feeds path search only, never a clear | None | Phase 2 |
 | 5 | Find the fix commit when the advisory names none | Alert left open | Model ranks commits from the vulnerable-to-fixed range | Commit lies in that range and touches the package; marked inferred. Feeds path search only, never a clear | Small | After release |
 | 6 | Explain a verdict in plain language | Raw evidence only | Short summary for the report and the MCP `explain_evidence` tool | Every file, line and name in the text must appear in the evidence record; otherwise the text is dropped | Small, batched | After `v0.4.0`; until then `explain_evidence` returns the verified evidence itself |
@@ -757,6 +757,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Make `vexproof bench` ready for one unrepeatable run: a failed project no longer loses the others, projects picked by hand are reported apart, and a wrong clear still gets a bound
 - [x] Scan 12 projects outside the benchmark and fix what goes wrong: no crash, and four faults in the inventory (`eval/results/outside-scans.md`)
 - [x] Fix the evaluation's rules in public before it runs (ADR 0028): the false-clear rate on all 36 held-out projects without a model, reachable verdicts on 10 chosen by commit SHA under a $15 cap, and a second figure for the alerts called never loaded but left open
+- [x] Settle the defaults: investigations off, and a cap in dollars in place of the token limit, which would have cut three of the six tuning projects short; and a path search that took 33 minutes on one of them now takes under 90 seconds, with the same verdicts
 - [ ] Run the held-out evaluation once and publish the numbers unchanged
 - [ ] Write the README, threat model and benchmark documentation
 - [ ] Record the demo and publish the first two write-ups
