@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -100,6 +101,12 @@ def test_bound() -> None:
     assert bench.upper_bound(0) == 1.0
     assert bench.upper_bound(28) == pytest.approx(0.1015, abs=1e-4)
     assert bench.upper_bound(150) == pytest.approx(0.0198, abs=1e-4)
+    # with wrong clears: Clopper-Pearson, checked against published tables
+    assert bench.upper_bound(10, 1) == pytest.approx(0.3942, abs=1e-4)
+    assert bench.upper_bound(20, 1) == pytest.approx(0.2161, abs=1e-4)
+    assert bench.upper_bound(30, 1) == pytest.approx(0.1486, abs=1e-4)
+    assert bench.upper_bound(3, 3) == 1.0
+    assert bench.upper_bound(2000, 5) < bench.upper_bound(2000, 6) < 0.01  # no overflow
 
 
 def test_check_clear() -> None:
@@ -190,7 +197,8 @@ def test_score_and_report() -> None:
         ],
     )
     assert not broken.sound
-    assert broken.group_bound is None
+    assert (broken.wrong_clears, broken.wrong_groups) == (1, 1)
+    assert broken.group_bound == 1.0  # the only group is wrong
     assert "## Contradicted clears" in bench.render_markdown(broken)
 
 
@@ -334,8 +342,11 @@ def test_a_clear_labelled_reachable_makes_the_run_unsound(tmp_path: Path) -> Non
         "tuning", [bench.score_project(project, ScanRecord(findings=findings), run, labels)]
     )
     assert not result.sound
-    assert result.group_bound is None
-    assert result.clear_bound is None
+    # a label calls one clear reachable: it counts as wrong, and the bounds still say how much
+    assert result.wrong_clears == 1
+    assert result.wrong_groups == 1
+    assert result.clear_bound == bench.upper_bound(len(result.clears), 1)
+    assert result.group_bound == bench.upper_bound(len(result.groups), 1)
     text = bench.render_markdown(result)
     assert "| Clears on an advisory labelled reachable (shop) | 1 |" in text
     assert "| Advisories labelled reachable that no alert raised (shop) | 1 |" in text
@@ -446,3 +457,69 @@ def test_reachable_verdicts_and_open_alerts_are_read_against_the_labels(tmp_path
     assert [(m["advisory"], m["picked"]) for m in data["open_reachable"]] == [
         ("GHSA-picked", True), ("GHSA-bare", False)
     ]  # fmt: skip
+
+
+def _one(name: str, selection: str, module: str, loaded: tuple[str, ...]) -> bench.ProjectResult:
+    project = bench.BenchProject(
+        name, f"https://github.com/o/{name}", "a" * 40, "tuning", selection
+    )
+    record = ScanRecord(findings=(_cleared("GHSA-ok", module),))
+    return bench.score_project(project, record, (_observation(loaded),))
+
+
+def test_projects_picked_by_hand_are_scored_apart() -> None:
+    crashed = bench.BenchProject("wms", "https://github.com/o/wms", "b" * 40, "tuning", "rule-v3")
+    result = bench.score(
+        "tuning",
+        [
+            _one("shop", "hand", "PIL.ImageMath", ("PIL.ImageMath",)),  # wrong
+            _one("blog", "rule-v3", "PIL.ImageMath", ("PIL",)),
+            _one("wiki", "rule-v3", "PIL.GifImagePlugin", ("PIL",)),
+        ],
+        failed=[bench.FailedProject(crashed, "IngestError: no lock file")],
+    )
+    tiers = dict(result.tiers)
+    assert list(tiers) == ["rule-v3", "hand"]  # the headline comes first
+    # shop and blog share a module, so pooled they are one group, and in its own tier each has one
+    assert (len(result.groups), result.wrong_groups) == (2, 1)
+    assert (len(tiers["rule-v3"].groups), tiers["rule-v3"].wrong_groups) == (2, 0)
+    assert tiers["rule-v3"].group_bound == bench.upper_bound(2)
+    assert tiers["hand"].group_bound == 1.0
+    assert result.group_bound == bench.upper_bound(2, 1)
+
+    text = bench.render_markdown(result)
+    assert "| Projects that failed, in no figure here | 1 (wms) |" in text
+    assert "| Upper bound per group (all projects) |" in text
+    assert "| rule-v3 (headline) | 2 | 1 | 2 | 2 | 2 | 0 | 0 | 77.6% | 77.6% |" in text
+    assert "| hand | 1 | 0 | 1 | 1 | 1 | 1 | 1 | 100.0% | 100.0% |" in text
+    assert "- wms (rule-v3): IngestError: no lock file" in text
+    data = bench.to_json(result)
+    assert data["failed"][0]["name"] == "wms"
+    assert data["by_selection"]["rule-v3"]["wrong_clears"] == 0
+
+
+def test_a_wrong_clear_that_no_run_checked_still_counts() -> None:
+    project = bench.BenchProject("wms", "https://github.com/o/wms", "b" * 40, "tuning", "hand")
+    label = bench.Label("GHSA-bad", frozenset({"GHSA-bad"}), "pillow", "reachable", "function")
+    record = ScanRecord(findings=(_cleared("GHSA-bad", "PIL.ImageMath"),))
+    result = bench.score("tuning", [bench.score_project(project, record, (), [label])])
+    assert result.clears == ()
+    assert (result.wrong_clears, result.wrong_groups) == (1, 1)
+    assert result.group_bound == 1.0
+
+
+def test_failed_model_calls_are_counted() -> None:
+    scan = {
+        "traces": {"stops": {"accepted": 3, "model_error": 2}},
+        "findings": [
+            {"evidence": {"notes": ["symbol selection failed: the Claude API is unavailable"]}},
+            {"evidence": {"notes": ["symbol selection skipped: budget"]}},
+            {"evidence": None},
+        ],
+    }
+    assert bench.count_model_errors(scan) == 3
+    assert bench.count_model_errors({"findings": []}) == 0
+    shop = replace(_one("shop", "hand", "PIL.ImageMath", ("PIL",)), model_errors=3)
+    result = bench.score("tuning", [shop])
+    assert "| Model calls with no answer | 3 (shop 3) |" in bench.render_markdown(result)
+    assert bench.to_json(result)["model_errors"] == {"shop": 3}

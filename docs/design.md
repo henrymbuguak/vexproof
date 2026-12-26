@@ -254,7 +254,7 @@ class ModelResponse:
 - **Output limits sized for thinking.** Thinking counts toward `max_tokens`, so today's `MAX_OUTPUT_TOKENS = 4096` for the pick, the 4096 for the trace loop and the 1024 ping in `check-model` will truncate answers. Raise them to a ceiling well above expected use (start at 16,000) and treat `stop_reason: max_tokens` as a typed failure that leaves the alert open, never as bad JSON to repair.
 - **Caching, with realistic expectations.** The cache matches a prefix in the order tools, system, then messages, separately for each model. The pick and the trace loop have different tools and system prompts, so nothing carries between them, and escalating to another model starts cold. The real saving is inside a loop: tools, system prompt and framework notes are identical for every trace loop of a scan, and a rolling breakpoint caches each loop's growing history. Prefixes below the model's minimum (512 to 4,096 tokens) silently do not cache, which can include a short pick prompt. Count savings only from `cache_read_input_tokens` in the usage records.
 - **Tiering by purpose, escalating by restart.** Each purpose starts on the smallest tier that passes `check-model`. Escalation reruns that target's loop from the start on the larger model, because thinking blocks are tied to the model and the conversation and the cache does not carry over.
-- **Batch for offline work.** Benchmark runs and backfills go through the Message Batches API. Interactive scans use the synchronous API.
+- **Benchmark cost.** The false-clear rate needs no model: on 26 December 2026, scans of the tuning set without one gave the same 35 clears in 23 groups as `v0.5.0` with one, for $0. Only the reachable figures cost money, and path review is 97% of that ($7.42 of $7.67 for six projects; picks are $0.24). The Message Batches API halves prices, but it is not built: a review is a conversation in which each step waits for the last, and batching the picks alone would save about 2%.
 - **Every stop reason has a handler.** Rate limit and overload errors retry with backoff and jitter. `refusal` leaves the alert open with `model_refused`; `max_tokens` leaves it open with `model_error`; schema failures after the repair retry likewise. None is treated as a negative answer.
 - **Cost accounting from records.** Every response stores input, cache-read, cache-write and output tokens, so cost per alert and per target is computed from recordings, not estimated.
 
@@ -525,7 +525,7 @@ The benchmark is a deliverable in its own right: a public, versioned dataset and
 
 **Statistics**
 
-With zero misses in n independent trials, the exact 95% upper bound on the false-clear rate is `1 - 0.05^(1/n)` (about 3 divided by n when n is large; `3/n` overstates it when n is small). It is an approximate bound, not a formal guarantee: groups are treated as independent, and the residual dependence between them (shared framework conventions, shared code, close package versions) is not measured, so the figure is probably optimistic. Clears are not independent trials. The unit is the module, because a closure error happens per module, as a missing rule for how one module loads, and every clear that rests on that module fails with it. So a group joins clears that share a deciding module within the same package version.
+With wrong clears, the bound is the exact Clopper-Pearson one: 1 wrong group in 20 gives 21.6%. With zero misses in n independent trials, the exact 95% upper bound on the false-clear rate is `1 - 0.05^(1/n)` (about 3 divided by n when n is large; `3/n` overstates it when n is small). It is an approximate bound, not a formal guarantee: groups are treated as independent, and the residual dependence between them (shared framework conventions, shared code, close package versions) is not measured, so the figure is probably optimistic. Clears are not independent trials. The unit is the module, because a closure error happens per module, as a missing rule for how one module loads, and every clear that rests on that module fails with it. So a group joins clears that share a deciding module within the same package version.
 
 The grouping rule moves the result a long way. An independent recount on both scans gave 24 groups on 18 November (about 12.5%) and 20 under the pick-independent rule (about 15%); grouping by package version alone would give 5 groups and about 60%. An earlier hand count in this doc (14 and 12 groups, about 21%) grouped across package versions, used incomplete module lists, and could not be reproduced. The grouping is now code (`vexproof bench`, `src/vexproof/evaluate/bench.py`, from 1 December 2026), and the figures above are superseded by its output.
 
@@ -754,6 +754,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 
 ### Phase 5: Release (week 7)
 
+- [x] Make `vexproof bench` ready for one unrepeatable run: a failed project no longer loses the others, projects picked by hand are reported apart, and a wrong clear still gets a bound
 - [ ] Run the held-out evaluation once and publish the numbers unchanged
 - [ ] Write the README, threat model and benchmark documentation
 - [ ] Record the demo and publish the first two write-ups
@@ -800,7 +801,7 @@ These are the decisions that are expensive to reverse, so each is fixed now and 
 - **Retries belong to the transport.** Backoff with jitter on rate-limit and overload responses, honouring the server's retry hint; no retries on validation errors beyond the single repair.
 - **Budgets at three levels.** Per target, per purpose and per run, in tokens, with cache reads and writes counted at their own prices.
 - **Tier by purpose, not by habit.** Start each purpose on the smallest tier that passes `check-model`; escalate one target at a time on a stated trigger by rerunning its loop on the larger model, since neither thinking blocks nor the cache carry across models, and let the benchmark show whether the escalation pays.
-- **Batch what nobody is waiting for.** Benchmark runs, backfills and report explanations go through the batch interface.
+- **Batch what nobody is waiting for.** Not built: picks are 3% of a scan's cost, and a review is a conversation that can't be batched as one request.
 - **Framework knowledge is data.** Move the Django notes out of the prompt into `prompts/frameworks/`, loaded only for frameworks the project uses.
 
 **Tools**
@@ -965,7 +966,7 @@ The largest risk is the benchmark, not the code: labelling is slow, and the held
 | The agent does not move the open rate much | Medium | Headline claim | Report it anyway; categorise why alerts stay open, which is itself a useful result |
 | A false clear appears on held-out data | Medium | Safety claim | Publish it with the root cause and the rule that now prevents it |
 | Tracing coverage is too low to judge reachability | Medium | Benchmark validity | Score untraced functions as unknown; add workloads for the worst-covered projects |
-| API cost of repeated benchmark runs | Medium | Budget | Batch API, caching, smallest passing tier per purpose, replay from cache in CI |
+| API cost of repeated benchmark runs | Medium | Budget | No model for the false-clear rate, caching, smallest passing tier per purpose, replay from cache in CI |
 | Model refuses a security-flavoured request (Medium, not Low: the cyber classifier can decline benign security work) | Medium | Coverage | Record refusals as model\_refused and report the rate; enable server-side fallback for synchronous calls; rerun refused batch items synchronously; prompts ask for code reading, never exploitation |
 | Claude API or Claude Code features change | Medium | Rework | Isolate behind the provider and integration folders; pin SDK versions |
 | Scope creep into other languages or hosting | Medium | Schedule | Non-goals are fixed until the release tag |

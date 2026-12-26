@@ -12,6 +12,8 @@ from typing import Literal
 from packaging.utils import canonicalize_name
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+PICK_FAILED = "symbol selection failed"  # opens the note on an alert whose model call failed
+
 
 class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
