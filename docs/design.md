@@ -759,7 +759,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Fix the evaluation's rules in public before it runs (ADR 0028): the false-clear rate on all 36 held-out projects without a model, reachable verdicts on 10 chosen by commit SHA under a $15 cap, and a second figure for the alerts called never loaded but left open
 - [x] Settle the defaults: investigations off, and a cap in dollars in place of the token limit, which would have cut three of the six tuning projects short; and a path search that took 33 minutes on one of them now takes under 90 seconds, with the same verdicts
 - [ ] Run the held-out evaluation once and publish the numbers unchanged
-- [ ] Write the README, threat model and benchmark documentation
+- [ ] Write the README, threat model and benchmark documentation: written except for the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream
 
