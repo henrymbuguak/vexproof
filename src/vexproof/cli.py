@@ -36,6 +36,7 @@ from vexproof.injection import load as load_injection
 from vexproof.intel.osv_snapshot import OSVSnapshot, SnapshotPin, snapshot_zip
 from vexproof.llm.budget import UsageReport
 from vexproof.llm.factory import ModelStack, build_stack, list_models
+from vexproof.llm.spending import Spending
 from vexproof.llm.types import ModelError
 from vexproof.logging import configure_logging
 from vexproof.modelcheck import MIN_ACCURACY, GoldReport, ping, run_gold
@@ -1040,6 +1041,20 @@ def bench_command(
         ".vexproof-cache/bench"
     ),
     rescan: Annotated[bool, typer.Option(help="Scan again even if a saved scan exists")] = False,
+    sample: Annotated[
+        int | None,
+        typer.Option(
+            help="Only this many of the projects chosen by rule: those with the lowest commit SHA"
+        ),
+    ] = None,
+    max_usd: Annotated[
+        float | None,
+        typer.Option(
+            min=0,
+            help="With --model: stop paying at this many dollars, counting every earlier run that"
+            " used the same --scans folder",
+        ),
+    ] = None,
     model: Annotated[
         bool,
         typer.Option("--model/--no-model", help="Ask the model to pick functions (costs money)"),
@@ -1097,6 +1112,7 @@ def bench_command(
         folder = observations or dataset / "observations"
         if not folder.is_dir():
             raise IngestError(f"no observation folder at {folder}")
+        projects, scope = bench.in_scope(bench.load_projects(dataset, role), sample)
         # all of the dataset is read first: a mistake in it stops the run before anything is spent
         checks = [
             _BenchCheck(
@@ -1105,7 +1121,7 @@ def bench_command(
                 bench.load_labels((labels or dataset / "labels") / f"{project.name}.yaml"),
                 _bench_path(settings, project, scans, advisories, model=model),
             )
-            for project in bench.load_projects(dataset, role)
+            for project in projects
             if not only or project.name in only
         ]
         if rescan or not all(check.saved.is_file() for check in checks):
@@ -1115,7 +1131,9 @@ def bench_command(
     except VexproofError as exc:
         console.print(f"[red]error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=2) from exc
-    result = _bench_score(settings, role, checks, advisories, model=model, rescan=rescan)
+    spending = Spending(scans / "spending.jsonl", max_usd) if max_usd is not None else None
+    plan = _BenchPlan(advisories, model=model, rescan=rescan, spending=spending, scope=scope)
+    result = _bench_score(settings, role, checks, plan)
     _render_bench(result)
     if markdown:
         markdown.write_text(bench.render_markdown(result), encoding="utf-8")
@@ -1139,14 +1157,22 @@ class _BenchCheck:
     saved: Path
 
 
+@dataclass(frozen=True)
+class _BenchPlan:
+    """How each project is scanned: the same for all of them."""
+
+    advisories: _BenchAdvisories
+    model: bool
+    rescan: bool
+    spending: Spending | None
+    scope: str
+
+
 def _bench_score(
     settings: Settings,
     role: str,
     checks: list[_BenchCheck],
-    advisories: _BenchAdvisories,
-    *,
-    model: bool,
-    rescan: bool,
+    plan: _BenchPlan,
 ) -> bench.BenchResult:
     """Scan and score each project. One that fails is reported, and the others go on."""
     results: list[bench.ProjectResult] = []
@@ -1154,9 +1180,7 @@ def _bench_score(
     for check in checks:
         project = check.project
         try:
-            scan = _bench_scan(
-                settings, project, check.saved, advisories, model=model, rescan=rescan
-            )
+            scan = _bench_scan(settings, project, check.saved, plan)
             errors = bench.count_model_errors(scan)
             record = load_record(scan)
             results.append(bench.score_project(project, record, check.runs, check.labels, errors))
@@ -1164,7 +1188,12 @@ def _bench_score(
             reason = f"{type(exc).__name__}: {' '.join(str(exc).split())}"
             failed.append(bench.FailedProject(project, reason))
             console.print(f"[red]failed[/red] {escape(project.name)}: {escape(reason)}")
-    return bench.score(role, results, advisories.label, failed)
+    if plan.spending is not None:
+        console.print(
+            f"spent ${plan.spending.spent_usd:.2f} of ${plan.spending.max_usd:.2f}, every run with"
+            " this --scans folder counted"
+        )
+    return bench.score(role, results, plan.advisories.label, failed, plan.scope)
 
 
 class _BenchAdvisories:
@@ -1211,22 +1240,27 @@ def _bench_scan(
     settings: Settings,
     project: bench.BenchProject,
     path: Path,
-    advisories: _BenchAdvisories,
-    *,
-    model: bool,
-    rescan: bool,
+    plan: _BenchPlan,
 ) -> dict[str, object]:
     """The project's scan at its pinned commit, from `path` if saved there before."""
-    if path.is_file() and not rescan:
+    if path.is_file() and not plan.rescan:
         data: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
         return data
+    if plan.spending is not None:
+        plan.spending.check()
     console.print(f"scanning {escape(project.name)} at {project.commit[:12]}")
     outcome = run_scan(
         settings,
         ScanRequest(
-            target=project.repo, commit=project.commit, model=model, osv=advisories.snapshot()
+            target=project.repo,
+            commit=project.commit,
+            model=plan.model,
+            osv=plan.advisories.snapshot(),
+            spending=plan.spending,
         ),
     )
+    if plan.spending is not None and plan.spending.refused:
+        plan.spending.check()  # part of this scan was never asked, so it is not kept
     document = payload(outcome.result, outcome.usage)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
@@ -1286,6 +1320,13 @@ def _render_bench(result: bench.BenchResult) -> None:
         for selection, tier in result.tiers:
             chosen = "picked by hand" if selection == bench.BY_HAND else "chosen by rule, headline"
             console.print(f"  {escape(selection)} ({chosen}): " + _bench_bounds(tier, "this tier"))
+    held = result.held
+    console.print(
+        f"never loaded but left open, not part of the rate above: {len(held.clears)} alerts in"
+        f" {len(held.groups)} groups, {held.wrong_clears} wrong; upper bound per group"
+        f" {100 * held.group_bound:.1f}%, with the clears"
+        f" {100 * result.never_loaded.group_bound:.1f}%"
+    )
     if result.unchecked:
         console.print(
             f"{len(result.unchecked)} clears with no run-time check, not counted in the bounds"

@@ -2,6 +2,8 @@
 
 from vexproof.domain.models import (
     PICK_FAILED,
+    PICK_SKIPPED,
+    TRACE_SKIPPED,
     Advisory,
     Candidate,
     Evidence,
@@ -18,6 +20,8 @@ from vexproof.domain.models import (
 
 __all__ = [
     "PICK_FAILED",
+    "PICK_SKIPPED",
+    "TRACE_SKIPPED",
     "Advisory",
     "Candidate",
     "Evidence",

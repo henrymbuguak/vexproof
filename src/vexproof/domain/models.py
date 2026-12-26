@@ -12,7 +12,10 @@ from typing import Literal
 from packaging.utils import canonicalize_name
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-PICK_FAILED = "symbol selection failed"  # opens the note on an alert whose model call failed
+# What opens the note on an alert whose model call failed, or was not made: the budget was spent.
+PICK_FAILED = "symbol selection failed"
+PICK_SKIPPED = "symbol selection skipped"
+TRACE_SKIPPED = "call path search skipped"
 
 
 class Frozen(BaseModel):

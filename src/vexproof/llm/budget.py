@@ -15,6 +15,7 @@ import threading
 from dataclasses import dataclass, field, fields
 
 from vexproof.llm.pricing import PriceOf
+from vexproof.llm.spending import Spending
 from vexproof.llm.types import BudgetExceededError, ModelRequest, ModelResponse, Transport
 
 
@@ -83,7 +84,14 @@ class TargetBudget:
 
 
 class BudgetTransport:
-    def __init__(self, inner: Transport, max_tokens: int, prices: PriceOf | None = None) -> None:
+    def __init__(
+        self,
+        inner: Transport,
+        max_tokens: int,
+        prices: PriceOf | None = None,
+        spending: Spending | None = None,
+    ) -> None:
+        self._spending = spending
         self._inner = inner
         self._max = max_tokens
         self._prices = prices
@@ -100,8 +108,16 @@ class BudgetTransport:
                 raise BudgetExceededError(
                     f"token budget of {self._max:,} reached (VEXPROOF_MODEL_MAX_TOKENS)"
                 )
+        if self._spending is not None:
+            self._spending.check()
         response = self._inner.complete(request)
         cost = self._cost(response)
+        if self._spending is not None and not response.replayed:
+            if cost is None:
+                raise self._spending.unpriced(response.model or self._inner.model)
+            self._spending.add(
+                cost, purpose=request.purpose, model=response.model or self._inner.model
+            )
         with self._lock:
             usage = self.report.by_purpose.setdefault(request.purpose, Usage())
             usage.calls += 1

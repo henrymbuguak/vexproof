@@ -17,7 +17,16 @@ from typing import Any
 
 import structlog
 
-from vexproof.domain import PICK_FAILED, Evidence, Finding, Level, Package, Verdict
+from vexproof.domain import (
+    PICK_FAILED,
+    PICK_SKIPPED,
+    TRACE_SKIPPED,
+    Evidence,
+    Finding,
+    Level,
+    Package,
+    Verdict,
+)
 from vexproof.evidence.apply import PATH_REVIEWED, apply_trace
 from vexproof.evidence.clear import MODULE_NOT_LOADED, clear_by_module
 from vexproof.evidence.paths import registry_edges
@@ -285,7 +294,7 @@ def select_symbols(
         try:
             outcome: Verified | Rejected = verify(pick_symbols(finding, stack.caller), finding)
         except BudgetExceededError as exc:
-            return _note(finding, f"symbol selection skipped: {exc}")
+            return _note(finding, f"{PICK_SKIPPED}: {exc}")
         except ModelError as exc:
             return _note(finding, f"{PICK_FAILED}: {exc}")
         return apply_outcome(finding, outcome, f"{stack.label} / symbol_pick.v1")
@@ -407,7 +416,7 @@ def _trace_picks(
         try:
             outcome = tracer.trace(symbol)
         except BudgetExceededError as exc:
-            note = f"call path search skipped: {exc}"
+            note = f"{TRACE_SKIPPED}: {exc}"
             return _note(finding, note), note
         finding = apply_trace(finding, symbol, outcome, label)
         if outcome.path is not None:

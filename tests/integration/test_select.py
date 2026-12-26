@@ -18,7 +18,7 @@ from vexproof.domain import Finding, Level, Package
 from vexproof.intel.http import JsonHttp
 from vexproof.llm import factory
 from vexproof.llm.factory import ModelConfig, ModelStack
-from vexproof.llm.types import ModelError, ModelRequest, Transport
+from vexproof.llm.types import ModelError, ModelRequest
 from vexproof.modelcheck import PingResult
 from vexproof.pipeline import (
     Analyzers,
@@ -149,7 +149,7 @@ def fake_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[ModelConfi
     configs: list[ModelConfig] = []
     real = factory.build_stack
 
-    def build(config: ModelConfig, live: Transport | None = None) -> ModelStack:
+    def build(config: ModelConfig, **_: object) -> ModelStack:
         configs.append(config)
         return real(config, live=ScriptedTransport(_answers))
 

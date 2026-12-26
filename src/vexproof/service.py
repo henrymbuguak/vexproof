@@ -27,6 +27,7 @@ from vexproof.intel.osv_snapshot import OSVSnapshot
 from vexproof.llm.budget import TargetBudget
 from vexproof.llm.factory import Api, ModelConfig, ModelStack, build_stack
 from vexproof.llm.recording import Mode
+from vexproof.llm.spending import Spending
 from vexproof.llm.types import Effort
 from vexproof.pipeline import (
     Analyzers,
@@ -60,6 +61,7 @@ class ScanRequest:
     trace: bool = True
     workspace: Path = Path(".vexproof-cache/repos")
     osv: OSVSnapshot | None = None  # advisories from a fixed snapshot, not the live API
+    spending: Spending | None = None  # a cap in dollars shared by several scans
 
 
 @dataclass(frozen=True)
@@ -177,7 +179,9 @@ def run_scan(
     code = code_digest(repo_path)  # before the scan: an edit made while it runs must show
     config = model_config(settings)
     use_model = request.model if request.model is not None else config.ready
-    stack = build_stack(config) if use_model and request.analysis else None
+    stack = (
+        build_stack(config, spending=request.spending) if use_model and request.analysis else None
+    )
     cache = Cache(settings.cache_dir / "http.sqlite3")
     try:
         with make_client(settings.user_agent, settings.http_timeout_s) as client:
