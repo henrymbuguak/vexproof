@@ -7,6 +7,9 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Added
 
+- [docs/benchmark.md](docs/benchmark.md): how vexproof is measured, how to read the figures, and how to
+  reproduce them. The README now describes today's version; the hackathon version's results and method are
+  in [docs/hackathon.md](docs/hackathon.md).
 - The rules of the held-out evaluation are written down before it runs (ADR 0028).
 - `vexproof bench` reports a second figure, apart from the false-clear rate: whether the alerts it calls
   "never loaded by your code" and still leaves open were loaded in a run or labelled reachable.

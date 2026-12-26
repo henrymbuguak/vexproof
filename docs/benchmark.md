@@ -1,0 +1,194 @@
+# How vexproof is measured
+
+vexproof says two things that can be wrong: "this alert cannot affect you" and "your code reaches this
+bug". This page explains how both are checked, what the figures are today, and how to get the same
+figures yourself.
+
+## The short version
+
+- The projects under test **really run**, in Docker, and a record is kept of what they load and execute.
+- Each advisory also has a **label**: reachable, not reachable or unknown, with evidence.
+- `vexproof bench` compares vexproof's answers with both. It is one command, and the main figure needs
+  no model and costs nothing.
+- Rules are written against six **tuning** projects. The headline comes from 36 **held-out** projects,
+  which are scored once, for `v1.0.0`. **That run has not happened yet.**
+
+## What the figures are checked against
+
+Everything vexproof is checked against lives in a separate repository,
+[py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), which contains nothing of
+vexproof's.
+
+| Material | What it is |
+| --- | --- |
+| Pinned projects | 42 open-source projects, nearly all web applications, each at one commit |
+| Import sweep | The project starts, then every production module is imported. It shows which modules can load |
+| Workload | A script does what users and admins do: sign in, browse, upload, check out. It shows which functions run |
+| Labels | For each advisory and installed package: `reachable`, `not-reachable` or `unknown`, with evidence and a second method that confirms it |
+| Advisory snapshot | One dated copy of the OSV database, checked by SHA-256, so a later run sees the same alerts |
+
+**Who writes the labels.** Separate AI agent sessions, in a role that never sees vexproof, its rules or its
+output ([HELD-OUT.md](https://github.com/henrymbuguak/py-reachability-bench/blob/main/HELD-OUT.md)). When
+two methods disagree, the label is `unknown`. Every reachable label, every label about native code, and at
+least one in ten of the others is also checked by a run of its own.
+
+**What a label does not say.** `reachable` means that the vulnerable function runs in production. It does not
+mean that an attacker can exploit it.
+
+## The two groups of projects
+
+| | Tuning | Held-out |
+| --- | --- | --- |
+| Projects | 6 | 36: 25 chosen by a fixed rule, 11 picked by hand |
+| Used to write vexproof's rules and prompts | Yes | No |
+| Workloads and labels | Public | Sealed until the results are published |
+| Scored | On any day, by anyone | Once for a release |
+
+Good results on tuning projects are expected, since the rules were written against them. They show that
+nothing is broken. Only held-out projects say how vexproof does on code it was not built for, and only the
+25 chosen by rule give the headline. The 11 picked by hand were scanned early on, to see whether the
+benchmark was feasible, so they are reported apart.
+
+## Results today
+
+`v0.5.0` on the six tuning projects, 776 alerts:
+
+| Measure | Result |
+| --- | --- |
+| Clears | 35, in 23 groups |
+| Clears contradicted by a run, or on an advisory labelled reachable | **0** |
+| **Upper bound on the false-clear rate, per group (the headline measure)** | **12.2%** |
+| Upper bound per clear | 8.2% |
+| Reported reachable, labelled reachable | 140 |
+| Reported reachable, labelled not reachable (false alarms) | 47 |
+| Left open, labelled reachable | 100 |
+| Advisories labelled reachable that raised no alert | 0 |
+| "Never loaded" claims on open alerts | 33 checked, in 15 groups, 0 wrong (bound 18.1%). 22 more could not be checked |
+
+The full record is in [tuning-53425f4.md](../eval/results/tuning-53425f4.md). The last row came later, on
+`develop`, and the clears and verdicts are the same there.
+
+### Held-out results
+
+Not run yet. They will be published here unchanged, whatever they show.
+
+## How to read them
+
+**Why an upper bound, and not "0% wrong".** Finding no mistake in 23 tries does not mean that there are
+none. The bound answers a different question: how high could the real rate be and still give a
+result this good at least one time in twenty? With 23 groups and none wrong, that is 12.2%.
+
+**Why groups.** Ten alerts in the same Pillow module are cleared for one reason, so they are right or wrong
+together. Counting them as ten successes would flatter the result. Clears that share a deciding module
+in the same package version count as one group. The groups are treated as independent, which is not quite
+true, so the bound is approximate and probably a little optimistic.
+
+**More groups give a lower bound.** With none wrong: 5 groups give 45.1%, 10 give 25.9%, 23 give 12.2%, and
+about 150 are needed for 2%.
+
+**"Not contradicted" is not "proven".** A module that only loads in a situation no run covered goes unseen.
+The report gives each run's coverage beside the figures for this reason.
+
+**The second figure is not a false-clear rate.** For many open alerts vexproof says "never loaded by your
+code" but does not clear them, because something could load a module it cannot see. The same runs check that claim. It
+measures the analysis, not advice that anyone was given.
+
+## Get the same figures
+
+You need Git, [uv](https://docs.astral.sh/uv/) and [Syft](https://github.com/anchore/syft). You do not need
+Docker, a model or an API key, because the records of the runs are in the dataset.
+
+```bash
+git clone https://github.com/henrymbuguak/vexproof.git
+git clone https://github.com/henrymbuguak/py-reachability-bench.git
+cd vexproof
+uv sync --locked --all-groups
+uv run vexproof bench ../py-reachability-bench --no-model --markdown bench.md
+```
+
+The first run downloads packages, fix commits and the advisory snapshot. On 26 December 2026 it took 20
+minutes on a Mac laptop and used about 530 MB in `.vexproof-cache/`. Later runs reuse the saved scans and
+take seconds.
+
+The last lines should say:
+
+```text
+35 clears in 23 independent groups; approximate 95% upper bound per group 12.2%,
+per clear 8.2% (tuning projects)
+never loaded but left open, not part of the rate above: 33 alerts in 15 groups,
+0 wrong; upper bound per group 18.1%, with the clears 7.6%
+verdict: sound
+```
+
+`bench.md` has the full report. The command exits with 0 when no clear was wrong and every project was
+scored, 1 when a clear was wrong or a module that loaded was missed, and 2 when a project failed.
+
+### The reachable verdicts
+
+These need Claude, so they cost money on your Anthropic account: about $6 for all six projects.
+`--max-usd` stops the spending at the amount you give.
+
+```bash
+VEXPROOF_MODEL_API=anthropic VEXPROOF_MODEL=claude-haiku-5-5 VEXPROOF_MODEL_EFFORT=high \
+  VEXPROOF_TRACE_MODEL=claude-sonnet-5-5 VEXPROOF_TRACE_EFFORT=high \
+  uv run vexproof bench ../py-reachability-bench --model --max-usd 10 --markdown bench-model.md
+```
+
+Expect figures close to the ones above, not the same ones: a model can answer differently on another day. The
+clears must be the same, because no clear depends on a model. Calls already under way when the cap is
+reached still finish, so the total can go slightly over it.
+
+### The records of the runs
+
+To check the records too, run the projects yourself. This needs Docker. In the dataset's folder:
+
+```bash
+uv run harness/trace.py all shop
+```
+
+It replaces `observations/shop/`, so `git diff` shows what changed. The
+[harness guide](https://github.com/henrymbuguak/py-reachability-bench/blob/main/harness/README.md) explains
+how each project is installed as it was on the day of its commit.
+
+### Another tool, or another project
+
+Nothing in the dataset is specific to vexproof. To score another tool, compare the modules it calls unused with
+`loaded_modules` in `observations/<project>/`, and its verdicts with `labels/<project>.yaml`.
+
+## The held-out evaluation
+
+The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the run:
+
+1. The false-clear rate is measured on all 36 projects, without a model.
+2. Reachable verdicts and false alarms are measured on 10 of the 25 projects chosen by rule: those whose
+   commits have the lowest SHA. Spending stops at $15.
+3. The workloads and labels are sealed first: a commit and a hash are published, so nobody can change them
+   after seeing a result.
+4. Nothing in vexproof changes after the freeze.
+5. A project that fails is reported as failed. Nothing replaces it.
+6. The result is published unchanged. If a clear turns out wrong, its cause is published with it.
+
+Afterwards the sealed material is published too, so anyone can run the same evaluation. Those projects then
+become tuning projects, and a later release needs new ones.
+
+## How the tuning figure changed
+
+| Date (2026) | Clears, groups | Bound | Why it changed |
+| --- | --- | --- | --- |
+| 30 November | 46, 30 | 9.5% | One clear was wrong: gunicorn, on a project that gunicorn serves. The benchmark found it once it ran each project's real server |
+| 1 December | 37, 24 | 11.7% | Fixed: what a start command runs now counts as loaded ([ADR 0023](adr/0023-deploy-commands-are-entry-points.md)) |
+| 17 December | 35, 23 | 12.2% | vexproof lists every installed package, not only the pinned ones ([ADR 0024](adr/0024-inventory-is-the-installed-set.md)). Clears on package versions that no run installed left the figure |
+| 26 December | 35, 23 | 12.2% | Unchanged in `v0.5.0`. Eleven clears of build tools, which were not in the figure, are gone ([ADR 0027](adr/0027-build-and-ci-commands-are-use.md)) |
+
+The labels also showed a gap: 35 reachable advisories in packages installed beside the pinned requirements
+(certifi, idna, urllib3 and requests) had raised no alert. Since the change of 17 December, none is missed.
+
+## What this does not measure
+
+- **Flask and FastAPI.** All six tuning projects use Django.
+- **Whether a bug can be exploited.** Neither a call path nor a label says so.
+- **Alerts labelled `unknown`.** They count neither for nor against.
+- **How often projects have clears at all.** Of 12 projects outside the benchmark, 11 had none
+  ([outside-scans.md](../eval/results/outside-scans.md)).
+- **How well a model resists attack.** That is measured apart, by `vexproof check-injection`. See the
+  [threat model](design.md#security-and-threat-model).
