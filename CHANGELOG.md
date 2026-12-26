@@ -34,6 +34,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Added
 
+- The offline injection suite runs on every pull request as its own check (`make injection`), and the
+  threat model now says what was measured and which gaps are left. Phase 4 is complete.
 - The injection suite has its 36 attacks: 12 on function picks, 16 on path review and 8 on an MCP
   client such as Claude Code, each with a harmless twin. Four more cases check that commit messages,
   READMEs and package metadata never reach the model. The client cases run against the real MCP

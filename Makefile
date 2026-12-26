@@ -1,10 +1,10 @@
 .DEFAULT_GOAL := help
 UV ?= uv
 
-.PHONY: help sync fmt lint type test check audit smoke
+.PHONY: help sync fmt lint type test check injection audit smoke
 
 help: ## Show available targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-8s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
 sync: ## Install locked dependencies (all groups)
 	$(UV) sync --locked --all-groups
@@ -24,6 +24,9 @@ test: ## Offline test suite with coverage gate
 	$(UV) run pytest --cov --cov-report=term-missing
 
 check: lint type test ## Full quality gate (what CI runs)
+
+injection: ## Attack vexproof with a model that obeys every attack (offline, free)
+	$(UV) run vexproof check-injection
 
 audit: ## Audit vexproof's own locked dependencies for known vulnerabilities
 	@# uv.lock already pins and hashes everything: audit those exact versions, no re-resolution
