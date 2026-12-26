@@ -238,6 +238,21 @@ def test_a_draft_decided_elsewhere_is_not_decided_twice(
     assert stored(settings, draft.id).reviewer == "Bob"
 
 
+def test_an_alert_page_explains_a_lapsed_approval(client: TestClient, settings: Settings) -> None:
+    job = scan(client)
+    alert = f"/scans/{job}/alerts/{ADVISORY}--django"
+    assert "A person approved this clear" not in client.get(alert).text
+    older = json.loads(json.dumps(CLEAR))
+    older["evidence"]["changed_modules"].append("django.other")
+    draft = propose(settings, older)
+    with open_store(settings.approvals_path) as store:
+        store.approve(draft.id, reviewer="Ada", channel="web")
+    page = client.get(alert).text
+    assert f"(approval {draft.id}), but the modules the fix changes have changed since" in page
+    assert "Awaiting approval" in page
+    assert "Review this clear</button>" in page
+
+
 def test_what_cannot_be_proposed(client: TestClient, settings: Settings) -> None:
     demo = client.post(f"/scans/demo/alerts/{ADVISORY}--django/propose", headers=OWN_PAGE)
     assert demo.status_code == 404  # the demo is read-only

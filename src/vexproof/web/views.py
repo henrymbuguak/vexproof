@@ -73,6 +73,7 @@ class ResultView:
     outcomes: Outcomes
     evaluation: Evaluation | None
     reviews: Mapping[str, Draft] = field(default_factory=dict)  # by finding id, for clears
+    lapsed: Mapping[str, str] = field(default_factory=dict)  # by finding id, for any alert
 
     @property
     def name(self) -> str:
@@ -94,6 +95,7 @@ class ResultView:
             profile=self.profile,
             approvals=with_status(self.reviews, Status.APPROVED),
             rejections=with_status(self.reviews, Status.REJECTED),
+            lapsed=self.lapsed,
         )
 
     @property

@@ -235,6 +235,19 @@ def test_a_clear_says_where_its_review_stands(demo: Session, settings: Settings)
     assert "Ada" not in json.dumps([told(), report])  # the reviewer's name stays on this computer
 
 
+def test_an_approval_that_lapsed_is_explained(demo: Session, settings: Settings) -> None:
+    project = "pkg:github/henrymbuguak/shopping-cart-using-django-2.0-and-python-3.6"
+    older = json.loads(json.dumps(CLEAR))
+    older["evidence"]["changed_modules"].append("django.other")
+    with open_store(settings.approvals_path) as store:
+        draft = store.propose(project, Finding.model_validate(older), ())
+        store.approve(draft.id, reviewer="Ada", channel="terminal")
+    alert = demo.call("get_alert", scan_id=SCAN_ID, alert_id=CLEAR["id"])
+    assert alert["review"] == "none"
+    assert "the modules the fix changes have changed since" in alert["earlier_approval"]
+    assert "Ada" not in json.dumps(alert)
+
+
 def test_a_clear_without_its_facts_is_not_vouched_for(settings: Settings) -> None:
     save(settings, DEMO | {"closure": None})
     told = session(settings).call("explain_evidence", scan_id=SCAN_ID, alert_id=CLEAR["id"])

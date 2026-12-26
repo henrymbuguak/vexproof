@@ -121,6 +121,41 @@ def test_an_approval_stops_counting_when_its_facts_change(state: Path, tmp_path:
     assert status(lambda d: d.update(source=".")) == pending
 
 
+@pytest.mark.usefixtures("person")
+def test_a_lapsed_approval_says_what_changed(state: Path, tmp_path: Path) -> None:
+    draft = propose(state)
+    run("approve", draft.id, answers=f"{ALERT}\nAda\n")
+    assert "no longer count" not in run("report", str(DEMO)).output
+    document = json.loads(DEMO.read_text())
+    clear = next(f for f in document["findings"] if f["id"] == ALERT)
+    clear["id"] = f"{ADVISORY}:django@2.1"  # as an upgrade that does not fix it leaves it
+    clear["package"]["version"] = "2.1"
+    upgraded = changed(tmp_path, findings=document["findings"])
+    page = tmp_path / "report.html"
+    told = run("report", str(upgraded), "--html", str(page))
+    assert told.exit_code == 0, told.output
+    why = f"(approval {draft.id}), but the package version (2.0 to 2.1) has changed since."
+    assert "Approvals that no longer count: 1" in told.output
+    assert why in told.output
+    assert why in page.read_text()
+    assert "Ada" not in page.read_text()  # the reviewer's name stays on this computer
+    assert exported(tmp_path, upgraded)[ADVISORY] == "under_investigation"
+
+
+@pytest.mark.usefixtures("person")
+def test_a_long_list_of_lapsed_approvals_is_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: Path
+) -> None:
+    monkeypatch.setattr(cli, "MAX_LAPSED", 1)
+    run("propose", str(DEMO), "--all")
+    for draft in drafts(state)[:3]:
+        run("approve", draft.id, answers=f"{draft.alert_id}\nAda\n")
+    blocked = changed(tmp_path, closure={"reached": [], "unreached": [], "blockers": ["x"]})
+    told = run("report", str(blocked)).output
+    assert "Approvals that no longer count: 3" in told
+    assert "and 2 more" in told
+
+
 def test_unreadable_approvals_stop_the_export(state: Path, tmp_path: Path) -> None:
     state.mkdir()
     (state / "approvals.sqlite3").write_text("not a database, but long enough to be read as one")

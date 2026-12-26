@@ -54,6 +54,12 @@ Settled when Phase 3 started, before any of it was built:
 - **The install hook is not part of `v0.4.0`.** It is optional, and which repository it belongs in
   is still open.
 
+Added on 2026-12-26:
+- **An approval that lapsed says so.** When the facts change, the alert used to look like one nobody had
+  reviewed. It now says when it was approved and what has changed (`approvals/lapsed.py`). Earlier
+  approvals are found by advisory and package, because an alert's ID holds the package version. This only
+  explains: the hash alone decides whether an approval counts.
+
 ## Consequences
 The guarantee is that every `not_affected` statement vexproof emits traces to an approval record.
 A file an agent writes by hand is not vexproof output. Signed approvals with a reviewer key held

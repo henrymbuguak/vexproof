@@ -20,6 +20,7 @@
         <ul class="reasons">
           {% for reason in item.reasons %}<li>{{ reason | sentence }}</li>{% endfor %}
         </ul>
+        {% if f.id in view.lapsed %}<p class="review-state">{{ view.lapsed[f.id] }}</p>{% endif %}
         {% if item.tier.value == 'not affected' %}
         {% set review = view.reviews.get(f.id) %}
         {% set status = review.status.value if review else '' %}

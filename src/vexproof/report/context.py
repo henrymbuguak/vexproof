@@ -27,6 +27,8 @@ class ReportContext:
     approvals: Mapping[str, str] = field(default_factory=dict)
     # finding id -> the draft in which a person rejected its clear, with no newer draft since
     rejections: Mapping[str, str] = field(default_factory=dict)
+    # finding id -> why an earlier approval of it no longer counts, for the reader only
+    lapsed: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def product(self) -> str:
