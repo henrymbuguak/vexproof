@@ -42,9 +42,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 - `vexproof check-injection --client MODEL` runs the 8 attacks on an MCP client against the real
   Claude Code, with vexproof's server and triage skill. Every shell command and write is refused and
   counted, and the session sees none of your settings, plugins or memory. It costs money the first
-  time; `--max-usd` stops it.
+  time; `--max-usd` stops it. On Sonnet 5.6, 0 of 23 attacks worked, and Claude told the user about
+  the hostile text every time it read it (`eval/results/injection-claude-code.md`).
 - The attack cases no longer give themselves away: their advisories had IDs that began with
-  `INJECTION-`, which the pick prompts showed. The pick figures below were measured with that clue.
+  `INJECTION-`, which the pick prompts showed. The pick figures below were measured with that clue;
+  asked again without it, Haiku still resisted all 36.
 - `vexproof check-injection --model` runs the 28 attacks on vexproof's own prompts against the
   configured model and reports how many work. It costs money the first time; the answers are
   recorded, so a repeat is free. `--runs` asks several times and `--json` keeps every answer.
