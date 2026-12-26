@@ -3,6 +3,18 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
+## Unreleased
+
+### Changed
+
+- `vexproof bench` goes on when a project fails. The report names the project and the error, leaves it
+  out of every figure, and the command exits with code 2. Before, one failure lost the whole run.
+- When a run mixes projects chosen by rule with projects picked by hand, `vexproof bench` reports each
+  group apart, and the headline is the figure for projects chosen by rule.
+- After a wrong clear, the report still gives both upper bounds, worked out exactly. Before, it gave none.
+- The report counts model calls that got no answer, and a mistake in the dataset stops the run before
+  any scan starts.
+
 ## 0.5.0 - Phase 4: attacked on purpose
 
 Claude becomes the default model, and vexproof has been attacked with hostile text at every place a

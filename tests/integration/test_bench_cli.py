@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from tests.unit.test_evaluate import _findings
@@ -190,3 +191,55 @@ def test_bench_without_the_investigation_reads_its_own_scans(tmp_path: Path) -> 
     result = CliRunner().invoke(cli.app, [*args, "--no-investigate"], terminal_width=200)
     assert result.exit_code == 0, result.output
     assert "3 clears in 1 independent groups" in " ".join(result.output.split())
+
+
+def _with_a_second_project(dataset: Path) -> None:
+    projects = dataset / "projects.yaml"
+    projects.write_text(
+        projects.read_text()
+        + f"  - {{name: wms, repo: 'https://github.com/o/wms', commit: {'d' * 40}, role: tuning,"
+        " selection: rule-v3}\n"
+    )
+
+
+def test_a_project_that_fails_does_not_lose_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    _with_a_second_project(dataset)
+
+    def crash(*_: object, **__: object) -> None:
+        raise RuntimeError("the clone\nfailed")
+
+    monkeypatch.setattr(cli, "run_scan", crash)
+    monkeypatch.setattr(cli._BenchAdvisories, "snapshot", lambda _: None)
+    out = tmp_path / "bench.md"
+    result = CliRunner().invoke(
+        cli.app,
+        ["bench", str(dataset), "--scans", str(scans), "--markdown", str(out)],
+        terminal_width=200,
+    )
+    assert result.exit_code == 2, result.output  # the report is written, and the run is incomplete
+    text = " ".join(result.output.split())
+    assert "3 clears in 1 independent groups" in text
+    assert "1 projects failed and are in no figure above: wms" in text
+    assert "rule-v3 (chosen by rule, headline): 0 clears" in text
+    assert "- wms (rule-v3): RuntimeError: the clone failed" in out.read_text()
+
+
+def test_a_mistake_in_the_dataset_stops_the_run_before_any_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dataset, scans = _dataset(tmp_path, [])
+    _with_a_second_project(dataset)
+    (dataset / "labels" / "wms.yaml").write_text("labels: 3\n")
+    scanned: list[object] = []
+    monkeypatch.setattr(cli, "run_scan", lambda *a, **_: scanned.append(a))
+    for path in scans.iterdir():
+        path.unlink()
+    result = CliRunner().invoke(
+        cli.app, ["bench", str(dataset), "--scans", str(scans)], terminal_width=200
+    )
+    assert result.exit_code == 2
+    assert "not a labels file" in " ".join(result.output.split())
+    assert scanned == []

@@ -21,6 +21,7 @@ scan never raised, which no false-clear figure can show.
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -31,13 +32,15 @@ import yaml
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from vexproof.domain import Finding, Level, Verdict
+from vexproof.domain import PICK_FAILED, Finding, Level, Verdict
 from vexproof.errors import IngestError
 from vexproof.evaluate.score import Evaluation, Observation, ScanRecord, evaluate, load_observation
 from vexproof.evidence.clear import relevant_modules
 
 ClearKind = Literal["module", "package"]
 RUNS = ("sweep", "workload")
+BY_HAND = "hand"  # the selection of a project a person picked, not a rule
+MISS = 0.05  # the chance left that the true rate is over a 95% bound
 SHOWN = 4  # deciding modules listed per group in the report
 
 
@@ -289,9 +292,33 @@ def check_labels(findings: Sequence[Finding], labels: Sequence[Label]) -> LabelC
     )
 
 
-def upper_bound(trials: int) -> float:
-    """Exact one-sided 95% upper bound on a rate with no failures in `trials` trials."""
-    return 1.0 if trials <= 0 else 1 - 0.05 ** (1 / trials)
+def upper_bound(trials: int, failures: int = 0) -> float:
+    """Exact one-sided 95% upper bound (Clopper-Pearson) on a rate with this many failures."""
+    if failures >= trials:
+        return 1.0
+    if failures == 0:
+        return float(1 - MISS ** (1 / trials))
+
+    def at_most(rate: float) -> float:
+        """The chance of seeing `failures` or fewer at this rate; it falls as the rate rises."""
+        return sum(
+            math.exp(
+                math.lgamma(trials + 1)
+                - math.lgamma(k + 1)
+                - math.lgamma(trials - k + 1)
+                + k * math.log(rate)
+                + (trials - k) * math.log1p(-rate)
+            )
+            for k in range(failures + 1)
+        )
+
+    low, high = failures / trials, 1.0
+    for _ in range(60):
+        middle = (low + high) / 2
+        if middle in (low, high):
+            break
+        low, high = (middle, high) if at_most(middle) > MISS else (low, middle)
+    return high
 
 
 @dataclass(frozen=True)
@@ -305,6 +332,15 @@ class ProjectResult:
     # clears on a package version no run installed: the scan counts more deployments than the
     # harness ran (a Dockerfile's extra installs), and no run can contradict these
     unobserved: tuple[Finding, ...] = ()
+    model_errors: int = 0  # model calls that failed or were declined: alerts left with no answer
+
+
+@dataclass(frozen=True)
+class FailedProject:
+    """A project vexproof could not scan or score: reported by name, in no figure."""
+
+    project: BenchProject
+    error: str
 
 
 @dataclass(frozen=True)
@@ -313,6 +349,7 @@ class BenchResult:
     projects: tuple[ProjectResult, ...]
     groups: tuple[tuple[Clear, ...], ...]
     advisories: str = "the live OSV API"
+    failed: tuple[FailedProject, ...] = ()
 
     @property
     def clears(self) -> tuple[Clear, ...]:
@@ -374,14 +411,61 @@ class BenchResult:
         return not self.contradicted and not self.closure_missed and not self.labelled_reachable
 
     @property
-    def clear_bound(self) -> float | None:
-        wrong = self.contradicted or self.labelled_reachable
-        return upper_bound(len(self.clears)) if not wrong else None
+    def _wrong_uncounted(self) -> int:
+        """Clears labelled reachable that no run could check, so they are in no group."""
+        counted = {(c.project, c.finding.id) for c in self.clears}
+        return sum((name, f.id) not in counted for name, f in self.labelled_reachable)
+
+    def _wrong(self, clear: Clear) -> bool:
+        return clear.contradicted or any(
+            (name, f.id) == (clear.project, clear.finding.id) for name, f in self.labelled_reachable
+        )
 
     @property
-    def group_bound(self) -> float | None:
-        wrong = self.contradicted or self.labelled_reachable
-        return upper_bound(len(self.groups)) if not wrong else None
+    def wrong_clears(self) -> int:
+        """Clears a run contradicts or a label calls reachable, each counted once."""
+        return sum(self._wrong(c) for c in self.clears) + self._wrong_uncounted
+
+    @property
+    def wrong_groups(self) -> int:
+        """Groups with a wrong clear. A wrong clear in no group counts as a group of its own."""
+        return sum(any(self._wrong(c) for c in g) for g in self.groups) + self._wrong_uncounted
+
+    @property
+    def clear_bound(self) -> float:
+        return upper_bound(len(self.clears) + self._wrong_uncounted, self.wrong_clears)
+
+    @property
+    def group_bound(self) -> float:
+        return upper_bound(len(self.groups) + self._wrong_uncounted, self.wrong_groups)
+
+    @property
+    def tiers(self) -> tuple[tuple[str, BenchResult], ...]:
+        """The result for each way projects were chosen, chosen by rule first. Groups are worked
+        out again inside each, so a group that spans two tiers counts once in both."""
+        chosen = {p.project.selection for p in self.projects}
+        chosen |= {f.project.selection for f in self.failed}
+        return tuple(
+            (
+                selection,
+                score(
+                    self.role,
+                    [p for p in self.projects if p.project.selection == selection],
+                    self.advisories,
+                    [f for f in self.failed if f.project.selection == selection],
+                ),
+            )
+            for selection in sorted(chosen, key=lambda s: (s == BY_HAND, s))
+        )
+
+    @property
+    def mixed(self) -> bool:
+        """Some projects were chosen by rule and some by hand, so one figure must not pool them."""
+        return len(self.tiers) > 1
+
+    @property
+    def model_errors(self) -> tuple[tuple[str, int], ...]:
+        return tuple((p.project.name, p.model_errors) for p in self.projects if p.model_errors)
 
 
 def score_project(
@@ -389,11 +473,20 @@ def score_project(
     record: ScanRecord,
     runs: Sequence[Observation],
     labels: Sequence[Label] | None = None,
+    model_errors: int = 0,
 ) -> ProjectResult:
     cleared = tuple(f for f in record.findings if f.verdict is Verdict.NOT_AFFECTED)
     checked = None if labels is None else check_labels(record.findings, labels)
     if not runs:
-        return ProjectResult(project, evaluate(record, _NO_RUN), (), {}, cleared, checked)
+        return ProjectResult(
+            project,
+            evaluate(record, _NO_RUN),
+            (),
+            {},
+            cleared,
+            checked,
+            model_errors=model_errors,
+        )
     observation = merge(runs)
     installed = _installed(observation)
     unobserved = tuple(f for f in cleared if installed is not None and not _ran(f, installed))
@@ -406,8 +499,27 @@ def score_project(
         if r.coverage
     }
     return ProjectResult(
-        project, evaluate(record, observation), clears, coverage, (), checked, unobserved
+        project,
+        evaluate(record, observation),
+        clears,
+        coverage,
+        (),
+        checked,
+        unobserved,
+        model_errors,
     )
+
+
+def count_model_errors(scan: Mapping[str, Any]) -> int:
+    """Model calls with no answer in a saved scan, reviews and picks: an API error or a refusal."""
+    stops = (scan.get("traces") or {}).get("stops") or {}
+    picks = sum(
+        any(
+            str(note).startswith(PICK_FAILED) for note in (f.get("evidence") or {}).get("notes", ())
+        )
+        for f in scan.get("findings") or ()
+    )
+    return int(stops.get("model_error", 0)) + picks
 
 
 def _installed(observation: Observation) -> dict[str, str] | None:
@@ -429,14 +541,68 @@ def _ran(finding: Finding, installed: Mapping[str, str]) -> bool:
 
 
 def score(
-    role: str, projects: Sequence[ProjectResult], advisories: str = "the live OSV API"
+    role: str,
+    projects: Sequence[ProjectResult],
+    advisories: str = "the live OSV API",
+    failed: Sequence[FailedProject] = (),
 ) -> BenchResult:
     groups = group_clears(c for p in projects for c in p.clears)
-    return BenchResult(role, tuple(projects), groups, advisories)
+    return BenchResult(role, tuple(projects), groups, advisories, tuple(failed))
 
 
-def _pct(value: float | None) -> str:
-    return "-" if value is None else f"{100 * value:.1f}%"
+def _pct(value: float) -> str:
+    return f"{100 * value:.1f}%"
+
+
+def _failed_row(result: BenchResult) -> list[str]:
+    if not result.failed:
+        return []
+    names = ", ".join(f.project.name for f in result.failed)
+    return [f"| Projects that failed, in no figure here | {len(result.failed)} ({names}) |"]
+
+
+def _error_row(result: BenchResult) -> list[str]:
+    if not result.model_errors:
+        return []
+    names = ", ".join(f"{name} {count}" for name, count in result.model_errors)
+    return [f"| Model calls with no answer | {sum(n for _, n in result.model_errors)} ({names}) |"]
+
+
+def _tier_section(result: BenchResult) -> list[str]:
+    """The figures for projects chosen by rule and by hand, when the run has both."""
+    if not result.mixed:
+        return []
+    lines = [
+        "",
+        "## By how the projects were chosen",
+        "",
+        "Projects picked by hand may be unlike the ones a rule finds, so the headline is the"
+        " figure for projects chosen by rule.",
+        "",
+        "| Selection | Projects | Failed | Alerts | Clears | Groups | Wrong clears "
+        "| Wrong groups | Upper bound per group | Upper bound per clear |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for selection, tier in result.tiers:
+        lines.append(
+            f"| {selection}{'' if selection == BY_HAND else ' (headline)'} "
+            f"| {len(tier.projects)} | {len(tier.failed)} "
+            f"| {sum(p.evaluation.alerts for p in tier.projects)} "
+            f"| {len(tier.clears)} | {len(tier.groups)} | {tier.wrong_clears} "
+            f"| {tier.wrong_groups} | {_pct(tier.group_bound)} | {_pct(tier.clear_bound)} |"
+        )
+    return lines
+
+
+def _failed_section(result: BenchResult) -> list[str]:
+    if not result.failed:
+        return []
+    return [
+        "",
+        "## Projects that failed",
+        "",
+        *(f"- {f.project.name} ({f.project.selection}): {f.error}" for f in result.failed),
+    ]
 
 
 def _coverage(cov: Mapping[str, Any] | None, done: str, total: str) -> str:
@@ -539,6 +705,8 @@ def render_markdown(result: BenchResult) -> str:
         "| Measure | Result |",
         "| --- | --- |",
         f"| Projects | {len(result.projects)} |",
+        *_failed_row(result),
+        *_error_row(result),
         f"| Advisories | {result.advisories} |",
         f"| Alerts | {sum(p.evaluation.alerts for p in result.projects)} |",
         f"| Clears | {len(result.clears)} "
@@ -556,11 +724,16 @@ def render_markdown(result: BenchResult) -> str:
         + " |",
         f"| Loaded modules missing from a closure | {result.closure_missed} |",
         *_label_rows(result),
-        f"| Upper bound per group (headline) | {_pct(result.group_bound)} |",
+        f"| Wrong clears, by a run or a label | {result.wrong_clears} "
+        f"(in {result.wrong_groups} group(s)) |",
+        f"| Upper bound per group ({'all projects' if result.mixed else 'headline'}) "
+        f"| {_pct(result.group_bound)} |",
         f"| Upper bound per clear | {_pct(result.clear_bound)} |",
         "",
         "A clear counts as not contradicted, not as proven: code no run exercised goes unseen,"
         " so read the bounds with the coverage figures below.",
+        *_tier_section(result),
+        *_failed_section(result),
         "",
         "| Project | Selection | Alerts | Open | Clears | Groups touched | Contradicted "
         "| Missing from closure | Reachable, function ran | Sweep modules | Workload modules "
@@ -648,8 +821,28 @@ def to_json(result: BenchResult) -> dict[str, Any]:
             }
             for n, f in result.open_reachable
         ],
+        "wrong_clears": result.wrong_clears,
+        "wrong_groups": result.wrong_groups,
         "group_upper_bound": result.group_bound,
         "clear_upper_bound": result.clear_bound,
+        "model_errors": dict(result.model_errors),
+        "failed": [
+            {"name": f.project.name, "selection": f.project.selection, "error": f.error}
+            for f in result.failed
+        ],
+        "by_selection": {
+            selection: {
+                "projects": len(tier.projects),
+                "failed": len(tier.failed),
+                "clears": len(tier.clears),
+                "groups": len(tier.groups),
+                "wrong_clears": tier.wrong_clears,
+                "wrong_groups": tier.wrong_groups,
+                "group_upper_bound": tier.group_bound,
+                "clear_upper_bound": tier.clear_bound,
+            }
+            for selection, tier in result.tiers
+        },
         "projects": [
             {
                 "name": p.project.name,

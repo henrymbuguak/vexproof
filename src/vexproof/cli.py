@@ -11,7 +11,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, NoReturn
@@ -29,7 +29,7 @@ from vexproof.domain.profile import load_service_profile
 from vexproof.errors import ApprovalError, IngestError, VexproofError
 from vexproof.evaluate import bench
 from vexproof.evaluate.markdown import render_markdown, summary_rows
-from vexproof.evaluate.score import evaluate, load_observation, load_record
+from vexproof.evaluate.score import Observation, evaluate, load_observation, load_record
 from vexproof.injection import Case, Result, World, run_cases
 from vexproof.injection import live as injection_live
 from vexproof.injection import load as load_injection
@@ -1094,25 +1094,28 @@ def bench_command(
         raise typer.Exit(code=2)
     try:
         advisories = _BenchAdvisories(pin_file, settings.cache_dir)
-        projects = bench.load_projects(dataset, role)
-        if only:
-            projects = tuple(p for p in projects if p.name in only)
         folder = observations or dataset / "observations"
         if not folder.is_dir():
             raise IngestError(f"no observation folder at {folder}")
-        label_folder = labels or dataset / "labels"
-        results = []
-        for project in projects:
-            runs = bench.load_runs(folder / project.name)
-            scan = _bench_scan(settings, project, scans, advisories, model=model, rescan=rescan)
-            found = bench.load_labels(label_folder / f"{project.name}.yaml")
-            results.append(bench.score_project(project, load_record(scan), runs, found))
+        # all of the dataset is read first: a mistake in it stops the run before anything is spent
+        checks = [
+            _BenchCheck(
+                project,
+                bench.load_runs(folder / project.name),
+                bench.load_labels((labels or dataset / "labels") / f"{project.name}.yaml"),
+                _bench_path(settings, project, scans, advisories, model=model),
+            )
+            for project in bench.load_projects(dataset, role)
+            if not only or project.name in only
+        ]
+        if rescan or not all(check.saved.is_file() for check in checks):
+            advisories.snapshot()
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     except VexproofError as exc:
         console.print(f"[red]error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=2) from exc
-    result = bench.score(role, results, advisories.label)
+    result = _bench_score(settings, role, checks, advisories, model=model, rescan=rescan)
     _render_bench(result)
     if markdown:
         markdown.write_text(bench.render_markdown(result), encoding="utf-8")
@@ -1122,6 +1125,46 @@ def bench_command(
         console.print(f"wrote {escape(str(json_out))}")
     if not result.sound:
         raise typer.Exit(code=1)
+    if result.failed:
+        raise typer.Exit(code=2)
+
+
+@dataclass(frozen=True)
+class _BenchCheck:
+    """A project of the dataset, with what its scan is checked against and where that is saved."""
+
+    project: bench.BenchProject
+    runs: tuple[Observation, ...]
+    labels: tuple[bench.Label, ...] | None
+    saved: Path
+
+
+def _bench_score(
+    settings: Settings,
+    role: str,
+    checks: list[_BenchCheck],
+    advisories: _BenchAdvisories,
+    *,
+    model: bool,
+    rescan: bool,
+) -> bench.BenchResult:
+    """Scan and score each project. One that fails is reported, and the others go on."""
+    results: list[bench.ProjectResult] = []
+    failed: list[bench.FailedProject] = []
+    for check in checks:
+        project = check.project
+        try:
+            scan = _bench_scan(
+                settings, project, check.saved, advisories, model=model, rescan=rescan
+            )
+            errors = bench.count_model_errors(scan)
+            record = load_record(scan)
+            results.append(bench.score_project(project, record, check.runs, check.labels, errors))
+        except Exception as exc:  # one project's crash must not lose the others
+            reason = f"{type(exc).__name__}: {' '.join(str(exc).split())}"
+            failed.append(bench.FailedProject(project, reason))
+            console.print(f"[red]failed[/red] {escape(project.name)}: {escape(reason)}")
+    return bench.score(role, results, advisories.label, failed)
 
 
 class _BenchAdvisories:
@@ -1149,20 +1192,31 @@ class _BenchAdvisories:
         return self._snapshot
 
 
-def _bench_scan(
+def _bench_path(
     settings: Settings,
     project: bench.BenchProject,
     folder: Path,
     advisories: _BenchAdvisories,
     *,
     model: bool,
-    rescan: bool,
-) -> dict[str, object]:
-    """The project's scan at its pinned commit, from `folder` if saved there before."""
+) -> Path:
+    """Where the project's scan is saved: one file for each commit, mode and set of advisories."""
     kind = "no-model"
     if model:
         kind = "model" if settings.trace_investigate else "model-no-investigate"
-    path = folder / f"{project.name}-{project.commit[:12]}-{kind}-{advisories.tag}.json"
+    return folder / f"{project.name}-{project.commit[:12]}-{kind}-{advisories.tag}.json"
+
+
+def _bench_scan(
+    settings: Settings,
+    project: bench.BenchProject,
+    path: Path,
+    advisories: _BenchAdvisories,
+    *,
+    model: bool,
+    rescan: bool,
+) -> dict[str, object]:
+    """The project's scan at its pinned commit, from `path` if saved there before."""
     if path.is_file() and not rescan:
         data: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
         return data
@@ -1174,7 +1228,7 @@ def _bench_scan(
         ),
     )
     document = payload(outcome.result, outcome.usage)
-    folder.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     return document
 
@@ -1227,16 +1281,11 @@ def _render_bench(result: bench.BenchResult) -> None:
             f" {len(misses)} open alerts labelled reachable"
             f" ({sum(bench.picked(f) for f in misses)} with a verified pick)"
         )
-    bound = result.group_bound
-    console.print(
-        f"{len(result.clears)} clears in {len(result.groups)} independent groups; "
-        + (
-            f"approximate 95% upper bound per group {100 * bound:.1f}%, per clear "
-            f"{100 * (result.clear_bound or 0):.1f}% ({result.role} projects)"
-            if bound is not None
-            else f"{len(result.contradicted)} contradicted: no bound"
-        )
-    )
+    console.print(_bench_bounds(result, f"{result.role} projects"))
+    if result.mixed:
+        for selection, tier in result.tiers:
+            chosen = "picked by hand" if selection == bench.BY_HAND else "chosen by rule, headline"
+            console.print(f"  {escape(selection)} ({chosen}): " + _bench_bounds(tier, "this tier"))
     if result.unchecked:
         console.print(
             f"{len(result.unchecked)} clears with no run-time check, not counted in the bounds"
@@ -1247,8 +1296,28 @@ def _render_bench(result: bench.BenchResult) -> None:
             f"{len(result.unobserved)} clears on package versions no run installed, not counted"
             " in the bounds (the scan counts deployments the harness did not run)"
         )
+    for name, count in result.model_errors:
+        console.print(
+            f"[yellow]{count} model calls got no answer[/yellow] in {escape(name)}: each alert's"
+            " notes say why. After an API error, scan the project again with --rescan (recorded"
+            " answers are not paid for twice); a refusal stays"
+        )
+    if result.failed:
+        console.print(
+            f"[red]{len(result.failed)} projects failed[/red] and are in no figure above:"
+            f" {escape(', '.join(f.project.name for f in result.failed))}"
+        )
     verdict = "[green]sound[/green]" if result.sound else "[red]UNSOUND[/red]"
     console.print(f"verdict: {verdict}")
+
+
+def _bench_bounds(result: bench.BenchResult, what: str) -> str:
+    wrong = f"{result.wrong_clears} wrong, " if result.wrong_clears else ""
+    return (
+        f"{len(result.clears)} clears in {len(result.groups)} independent groups; {wrong}"
+        f"approximate 95% upper bound per group {100 * result.group_bound:.1f}%, per clear"
+        f" {100 * result.clear_bound:.1f}% ({what})"
+    )
 
 
 @app.command("serve")

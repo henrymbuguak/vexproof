@@ -622,6 +622,11 @@ approximate 95% upper bounds on the false-clear rate: per clear, and per group o
 share a deciding module within one package version (ADR 0019), the headline. Held-out projects
 are scored only with `--release`, once per release (the dataset's `HELD-OUT.md`).
 
+The clears need no model, so `--no-model` measures the false-clear rate for free. On the tuning set
+it gives the same 35 clears as a scan with a model. Only the reachable verdicts need `--model`.
+A project that fails is named in the report and counted in no figure, and projects picked by hand are
+reported apart from those chosen by rule.
+
 ## Limitations
 
 - **Python only**, for packages from PyPI. vexproof scans local directories and public GitHub
