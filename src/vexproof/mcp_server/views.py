@@ -23,7 +23,13 @@ from vexproof.errors import VexproofError
 from vexproof.report.context import ReportContext
 from vexproof.report.openvex import openvex
 from vexproof.report.priority import Ranked, rank, severity, upgrade_plan
-from vexproof.service import Draft, clear_facts, clear_reviews, investigation_refused
+from vexproof.service import (
+    Draft,
+    clear_facts,
+    clear_reviews,
+    investigation_refused,
+    lapsed_approvals,
+)
 
 VerdictName = Literal["affected", "not_affected", "under_investigation"]
 SeverityName = Literal["low", "medium", "high", "critical"]
@@ -57,6 +63,7 @@ class Scan:
         self.document = document
         self.ranked = rank(self.findings, profile)
         self.reviews = clear_reviews(settings, document, self.findings)
+        self.lapsed = lapsed_approvals(settings, document, self.findings)
         self.profile = profile
 
     def find(self, alert: str) -> Ranked:
@@ -193,6 +200,8 @@ def detail(scan: Scan, item: Ranked) -> dict[str, Any]:
     }
     if f.verdict is Verdict.NOT_AFFECTED:
         shown["review_note"] = REVIEW_NOTE[scan.review(f)]
+    if f.id in scan.lapsed:
+        shown["earlier_approval"] = clean(scan.lapsed[f.id])
     return shown
 
 
@@ -319,6 +328,7 @@ def report(scan: Scan) -> str:
         profile=scan.profile,
         approvals={a: d.id for a, d in scan.reviews.items() if d.status.value == "approved"},
         rejections={a: d.id for a, d in scan.reviews.items() if d.status.value == "rejected"},
+        lapsed=scan.lapsed,
     )
     statuses = [s["status"] for s in openvex(context)["statements"]]
     return json.dumps(

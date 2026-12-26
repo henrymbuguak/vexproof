@@ -30,6 +30,7 @@ from vexproof.report.priority import Tier
 from vexproof.service import (
     ScanRequest,
     clear_reviews,
+    lapsed_approvals,
     model_config,
     payload,
     propose_clear,
@@ -172,10 +173,11 @@ def create_app(  # noqa: PLR0915 - one function holds the routes so they share s
         """Read on every request: a clear may be approved while the app runs."""
         try:
             reviews = clear_reviews(settings, document, view.record.findings)
+            lapsed = lapsed_approvals(settings, document, view.record.findings)
         except VexproofError as exc:
             log.warning("approvals_unreadable", error=str(exc))
-            reviews = {}  # the safe direction: clears export as under investigation
-        return replace(view, reviews=reviews)
+            reviews, lapsed = {}, {}  # the safe direction: clears export as under investigation
+        return replace(view, reviews=reviews, lapsed=lapsed)
 
     def view_for(job_id: str) -> ResultView | None:
         if job_id == DEMO:

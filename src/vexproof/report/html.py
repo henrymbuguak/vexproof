@@ -201,7 +201,7 @@ def _row(item: Ranked, cleared: ReportContext | None = None) -> str:
         elif f.id in cleared.rejections:
             said = f"Rejected by a person ({cleared.rejections[f.id]})"
         else:
-            said = "Awaiting approval"
+            said = cleared.lapsed.get(f.id, "Awaiting approval")
         review = f'<div class="meta">{escape(said)}</div>'
     adv = f.advisory
     advisory = _link(f"https://osv.dev/vulnerability/{quote(adv.id, safe='')}", adv.id)

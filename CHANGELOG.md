@@ -7,6 +7,10 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Added
 
+- An approval that stops counting now says so, and why: "A person approved this clear on 2026-12-25
+  (approval 1a2b3c), but the package version (4.3.0 to 4.4.0) has changed since. It needs a new review."
+  `scan`, `report`, the HTML report, the web app and the MCP server show it. Before, the alert looked like
+  one nobody had reviewed. Which approvals count is unchanged.
 - [docs/benchmark.md](docs/benchmark.md): how vexproof is measured, how to read the figures, and how to
   reproduce them. The README now describes today's version; the hackathon version's results and method are
   in [docs/hackathon.md](docs/hackathon.md).

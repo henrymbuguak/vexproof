@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from vexproof.approvals.facts import DecidingFacts, deciding_facts
+from vexproof.approvals.lapsed import lapsed
 from vexproof.approvals.store import Draft as Draft  # noqa: PLC0414 - exported for callers
 from vexproof.approvals.store import open_store
 from vexproof.config import Settings
@@ -368,6 +369,17 @@ def clear_reviews(
     with open_store(settings.approvals_path) as store:
         found = {f.id: store.review(project, f, blockers) for f in findings}
     return {alert: draft for alert, draft in found.items() if draft is not None}
+
+
+def lapsed_approvals(
+    settings: Settings, document: Mapping[str, Any], findings: Sequence[Finding]
+) -> dict[str, str]:
+    """Finding id -> why the approval a person once gave it no longer counts."""
+    project = project_of(document)
+    if project is None or not settings.approvals_path.is_file():
+        return {}
+    with open_store(settings.approvals_path) as store:
+        return lapsed(store.drafts(project), findings, closure_blockers(document))
 
 
 def clear_facts(document: Mapping[str, Any], finding: Finding) -> DecidingFacts | None:

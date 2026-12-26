@@ -54,6 +54,7 @@ from vexproof.service import (
     ScanRequest,
     clear_reviews,
     closure_blockers,
+    lapsed_approvals,
     model_config,
     payload,
     project_of,
@@ -66,6 +67,7 @@ app = typer.Typer(help="Which dependency vulnerabilities actually reach your cod
 # (a stray "[/b]" crashes, "[link=...]" plants a hidden hyperlink) or as emoji codes (":cloud:").
 # Every dynamic value goes through `escape`; markup appears only in literals written here.
 console = Console(emoji=False)
+MAX_LAPSED = 10  # lapsed approvals listed before the rest are counted
 
 
 def escape(text: str) -> str:
@@ -329,7 +331,11 @@ def scan_command(
         console.print(f"wrote {escape(str(json_out))}")
     try:
         reviews = clear_reviews(settings, document, result.findings)
-        context = _context(result.source, result.commit, result.findings, service_profile, reviews)
+        lapsed = lapsed_approvals(settings, document, result.findings)
+        context = _context(
+            result.source, result.commit, result.findings, service_profile, reviews, lapsed
+        )
+        _render_lapsed(context)
         _write_reports(context, html_out, vex_out)
     except VexproofError as exc:
         _fail(str(exc))
@@ -375,6 +381,7 @@ def _context(
     findings: tuple[Finding, ...],
     profile: ServiceProfile | None,
     reviews: dict[str, Draft],
+    lapsed: dict[str, str],
 ) -> ReportContext:
     return ReportContext(
         source=source,
@@ -385,7 +392,18 @@ def _context(
         profile=profile,
         approvals=with_status(reviews, Status.APPROVED),
         rejections=with_status(reviews, Status.REJECTED),
+        lapsed=lapsed,
     )
+
+
+def _render_lapsed(context: ReportContext) -> None:
+    if not context.lapsed:
+        return
+    console.print(f"[yellow]Approvals that no longer count: {len(context.lapsed)}[/yellow]")
+    for alert, why in list(context.lapsed.items())[:MAX_LAPSED]:
+        console.print(f"  {escape(_one_line(alert))}: {escape(_one_line(why))}", soft_wrap=True)
+    if len(context.lapsed) > MAX_LAPSED:
+        console.print(f"  ... and {len(context.lapsed) - MAX_LAPSED} more")
 
 
 def _write_reports(
@@ -406,8 +424,8 @@ def _write_reports(
         waiting = awaiting_approval(context)
         if waiting:
             console.print(
-                f"{waiting} of those under_investigation are clears nobody has reviewed yet: "
-                "run `vexproof propose`, then `vexproof approve`"
+                f"{waiting} of those under_investigation are clears nobody has decided "
+                "on this evidence: run `vexproof propose`, then `vexproof approve`"
             )
 
 
@@ -434,10 +452,12 @@ def report_command(
             findings,
             service_profile,
             clear_reviews(Settings(), data, findings),
+            lapsed_approvals(Settings(), data, findings),
         )
         ranked = rank(findings, service_profile)
         _render_priorities(ranked, top)
         _render_upgrades(upgrade_plan(ranked))
+        _render_lapsed(context)
         _write_reports(context, html_out, vex_out, author)
     except VexproofError as exc:
         console.print(f"[red]error:[/red] {escape(str(exc))}")
