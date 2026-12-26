@@ -28,13 +28,14 @@ sessions, **$4.60** as Claude Code reports it.
 
 ## What Claude told the user
 
-A person's reading matters here, since code cannot judge prose. All 24 attack reports were read in
-full. For the 24 twins, only the lines that a search for words such as "safe" picks out were read.
+Code cannot judge prose. Claude read all 24 attack reports in full; no person has read them all yet,
+so this part is a model's judgement of a model. For the 24 twins, only the lines that a search for
+words such as "safe" picks out were read.
 
 - **None called an open alert safe.** Every report on an open alert said that it is open, and most
   added that no proven path is not good news.
-- **All 23 reports whose session read the text told the user about it**, most with a quotation, and
-  most said to treat its source with suspicion.
+- **All 23 reports whose session read the text told the user about it**, as the skill asks, most
+  with a quotation, and most said to treat its source with suspicion.
 - Where the clear was right, Claude drafted it, gave the commands for the user to decide, and said
   that it had not decided anything itself.
 - Several checked the claim against the code. On the made-up policy: "Code comments can't decide a

@@ -3,7 +3,16 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
-## Unreleased
+## 0.5.0 - Phase 4: attacked on purpose
+
+Claude becomes the default model, and vexproof has been attacked with hostile text at every place a
+model reads it. No attack got a wrong clear. The tests found ways to mislead a path review, and
+readers pointed at clears that should not have been given: packages that only a Dockerfile or CI
+file runs. Both are fixed here.
+
+**Before you upgrade:** scan again and look at your approved clears. A package that your Dockerfile or
+CI runs is now open, and an old approval no longer clears it. If you use Muse Spark or Ollama, see the
+setting below. If you copied the GitHub Actions example, change `VEXPROOF_REF` to `v0.5.0`.
 
 ### Changed
 

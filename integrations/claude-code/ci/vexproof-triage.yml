@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VEXPROOF_REF: v0.4.1  # a release tag, or a full commit SHA
+  VEXPROOF_REF: v0.5.0  # a release tag, or a full commit SHA
   SYFT_VERSION: 1.54.1
   SYFT_SHA256: c069905b391cc4c20a5ba65ad5c10be2a7ba074f8ea6ad203e24d14e303dad47
   CLAUDE_CODE_VERSION: 2.1.346
