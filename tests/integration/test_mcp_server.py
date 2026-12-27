@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import threading
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -128,8 +129,6 @@ def test_a_scan_from_start_to_alerts(settings: Settings, tmp_path: Path) -> None
 
 
 def test_a_running_and_a_failed_scan_say_so(settings: Settings, tmp_path: Path) -> None:
-    import threading
-
     release = threading.Event()
 
     def runner(job: Job, progress: Callable[[str], None]) -> dict[str, Any]:
@@ -138,9 +137,15 @@ def test_a_running_and_a_failed_scan_say_so(settings: Settings, tmp_path: Path) 
         raise RuntimeError("osv.dev did not answer")
 
     opened = session(settings, runner)
-    ids = [opened.call("scan_project", path=str(tmp_path))["scan_id"] for _ in range(3)]
+    folders = [tmp_path / name for name in "abcd"]
+    for folder in folders:
+        folder.mkdir()
+    ids = [opened.call("scan_project", path=str(f))["scan_id"] for f in folders[:3]]
     with pytest.raises(ToolError, match="already waiting"):
-        opened.call("scan_project", path=str(tmp_path))
+        opened.call("scan_project", path=str(folders[3]))
+    again = opened.call("scan_project", path=str(folders[2]))  # even when the queue is full
+    assert (again["scan_id"], again["already_started"]) == (ids[2], True)
+    assert "if the folder changed since" in again["next"]
     with pytest.raises(ToolError, match="poll scan_status"):
         opened.call("list_alerts", scan_id=ids[0])
     assert "stages" in opened.call("scan_status", scan_id=ids[0], wait=0)
@@ -366,6 +371,27 @@ def test_a_model_scan_is_refused_once_the_limit_is_used(
     assert opened.wait(first["scan_id"])["state"] == "done"
     with pytest.raises(ToolError, match="VEXPROOF_MCP_MAX_TOKENS"):
         opened.call("scan_project", path=str(tmp_path), use_model=True)
+
+
+def test_a_retry_finds_its_queued_scan_after_the_budget_is_gone(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(mcp, "model_config", lambda _: type("Model", (), {"ready": True})())
+    release = threading.Event()
+
+    def runner(job: Job, progress: Callable[[str], None]) -> dict[str, Any]:
+        release.wait(10)
+        return DEMO
+
+    opened = session(settings, runner)
+    first = opened.call("scan_project", path=str(tmp_path), use_model=True)
+    monkeypatch.setattr(SpendLimit, "used_up", True)
+    again = opened.call("scan_project", path=str(tmp_path), use_model=True)
+    assert again["scan_id"] == first["scan_id"]
+    # without the model it is another scan
+    other = opened.call("scan_project", path=str(tmp_path))
+    assert other["scan_id"] != first["scan_id"]
+    release.set()
 
 
 def test_a_clear_is_proposed_once_and_a_rejection_stands(demo: Session, settings: Settings) -> None:

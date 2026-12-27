@@ -178,7 +178,8 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
         ] = False,
     ) -> dict[str, Any]:
         """Start a scan and return its scan_id at once. A first scan can take minutes. Without
-        the model, alerts can be cleared but none can be proven reachable."""
+        the model, alerts can be cleared but none can be proven reachable. Asking again for a
+        scan that is still running returns that scan."""
         target = path.strip()
         if target.startswith("https://"):
             if not commit:
@@ -190,6 +191,11 @@ def create_server(  # noqa: PLR0915 - one function holds the tools so they share
             if commit:
                 raise ToolError("a folder is scanned as it is now; leave commit out")
             target = str(folder)
+        # before the spending check: another scan may have used the budget while this one waited
+        if running := store.unfinished(target, commit or "", None, use_model):
+            shown = {"scan_id": running.id, "state": running.state, "already_started": True}
+            newer = "" if commit else "; if the folder changed since, scan again once it is done"
+            return shown | {"next": f"poll scan_status{newer}"}
         if use_model and not model_config(settings).ready:
             raise ToolError("no model is configured; scan without use_model")
         if use_model and spend.used_up:

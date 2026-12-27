@@ -131,6 +131,23 @@ class JobStore:
         with self._lock:
             return sum(1 for j in self._jobs.values() if j.state in {"queued", "running"})
 
+    def unfinished(
+        self, target: str, commit: str, profile: ServiceProfile | None, use_model: bool | None
+    ) -> Job | None:
+        """The queued or running scan that was asked for in exactly these words, if any."""
+        with self._lock:
+            return self._unfinished(target, commit, profile, use_model)
+
+    def _unfinished(
+        self, target: str, commit: str, profile: ServiceProfile | None, use_model: bool | None
+    ) -> Job | None:
+        asked = (target, commit, profile, use_model)
+        for job in self._jobs.values():
+            same = (job.target, job.commit, job.profile, job.use_model) == asked
+            if same and job.state in {"queued", "running"}:
+                return job
+        return None
+
     def submit(
         self,
         target: str,
@@ -139,8 +156,11 @@ class JobStore:
         *,
         use_model: bool | None = None,
     ) -> Job | None:
-        """Queue a scan; None when the queue is full."""
+        """Queue a scan; None when the queue is full. Asking again for a scan that has not
+        finished returns that scan, so a retry after a timeout does not start a second one."""
         with self._lock:
+            if same := self._unfinished(target, commit, profile, use_model):
+                return same
             busy = sum(1 for j in self._jobs.values() if j.state in {"queued", "running"})
             if busy >= self._limit:
                 return None
