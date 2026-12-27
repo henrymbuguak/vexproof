@@ -39,6 +39,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Fixed
 
+- Asking again for a scan that has not finished, for example after a timed-out call, returns that scan.
+  Before, it started a second one. This covers `scan_project` in the MCP server and the web app's form.
 - A scan with a model could spend most of its time finding the same callers again and again. The proof
   stage took 33 minutes on one tuning project and now takes under 90 seconds, with the same verdicts.
 
