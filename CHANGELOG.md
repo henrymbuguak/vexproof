@@ -3,7 +3,14 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
-## Unreleased
+## 1.0.0-rc.1 - Phase 5: frozen for the held-out evaluation
+
+The release candidate for `v1.0.0`, tagged so that the held-out evaluation runs on code that cannot
+change afterwards. The evaluation has not run yet. On the tuning set every verdict is the same as in
+`v0.5.0` ([results](eval/results/tuning-a2779b7.md)).
+
+**For everyday use, stay on `v0.5.0` or wait for `v1.0.0`.** The GitHub Actions example still points at
+`v0.5.0`.
 
 ### Added
 
@@ -25,6 +32,7 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Changed
 
+- Dependencies: anthropic 2.21.0, fastapi 0.168.1, fastmcp 4.2.9, uvicorn 0.57.0 and hypothesis 6.174.1.
 - A scan with a model no longer investigates functions with no candidate path, unless
   `VEXPROOF_TRACE_INVESTIGATE=true` or `bench --investigate` asks for it. On the tuning set 106
   investigations changed no verdict and were about a fifth of the cost. `investigate_alert` in the MCP

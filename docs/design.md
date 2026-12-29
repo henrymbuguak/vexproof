@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged up to `v0.5.0`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged up to `v1.0.0-rc.1`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | 0 of 28 attacks, three runs, three pairs of models | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -688,7 +688,7 @@ held-out groups were never checked against a run and stay as quoted until the re
   on those projects before then. The 11 hand-picked held-out projects had their blocker lists
   read in the feasibility passes, so they are reported as a separate tier and never pooled into
   the headline.
-- **Beside it:** the tuning-set bound, 12.2% from 23 groups from `v0.3.0` to `v0.5.0`, always labelled as tuning and never quoted
+- **Beside it:** the tuning-set bound, 12.2% from 23 groups from `v0.3.0` to `v1.0.0-rc.1`, always labelled as tuning and never quoted
   alone.
 - **Long-run goal:** below 2%, about 150 held-out groups. Pass 2 shows what limits them: ten of
   sixteen candidates import by computed name in their own code, so held-out groups grow through
@@ -758,6 +758,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Scan 12 projects outside the benchmark and fix what goes wrong: no crash, and four faults in the inventory (`eval/results/outside-scans.md`)
 - [x] Fix the evaluation's rules in public before it runs (ADR 0028): the false-clear rate on all 36 held-out projects without a model, reachable verdicts on 10 chosen by commit SHA under a $15 cap, and a second figure for the alerts called never loaded but left open
 - [x] Settle the defaults: investigations off, and a cap in dollars in place of the token limit, which would have cut three of the six tuning projects short; and a path search that took 33 minutes on one of them now takes under 90 seconds, with the same verdicts
+- [x] Seal the held-out set (seal 1 in the dataset's `SEALED.md`: all 36 projects, each with labels) and freeze the code as `v1.0.0-rc.1`
 - [ ] Run the held-out evaluation once and publish the numbers unchanged
 - [ ] Write the README, threat model and benchmark documentation: written except for the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
 - [ ] Record the demo and publish the first two write-ups
@@ -884,6 +885,7 @@ The work stays in [henrymbuguak/vexproof](https://github.com/henrymbuguak/vexpro
 | `v0.4.0` | MCP server, approval flow, Claude Code plugin | Done, 25 Dec 2026 (end of Phase 3) |
 | `v0.4.1` | Security fix: links out of a scanned project are not read | Done, 25 Dec 2026, during Phase 4 |
 | `v0.5.0` | Claude as the default, injection suite passed, build and CI commands count as use | 26 Dec 2026 (end of Phase 4) |
+| `v1.0.0-rc.1` | Frozen for the held-out evaluation | 30 Dec 2026, during Phase 5 |
 | `v1.0.0` | Held-out results published | End of Phase 5 |
 
 Release tags go on `develop`; `main` never moves. Each release gets a changelog entry and a results file under `eval/results/`, named by commit as the existing ones are.

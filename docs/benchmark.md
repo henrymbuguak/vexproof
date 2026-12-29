@@ -179,6 +179,7 @@ become tuning projects, and a later release needs new ones.
 | 1 December | 37, 24 | 11.7% | Fixed: what a start command runs now counts as loaded ([ADR 0023](adr/0023-deploy-commands-are-entry-points.md)) |
 | 17 December | 35, 23 | 12.2% | vexproof lists every installed package, not only the pinned ones ([ADR 0024](adr/0024-inventory-is-the-installed-set.md)). Clears on package versions that no run installed left the figure |
 | 26 December | 35, 23 | 12.2% | Unchanged in `v0.5.0`. Eleven clears of build tools, which were not in the figure, are gone ([ADR 0027](adr/0027-build-and-ci-commands-are-use.md)) |
+| 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.1`, the version frozen for the held-out evaluation ([results](../eval/results/tuning-a2779b7.md)) |
 
 The labels also showed a gap: 35 reachable advisories in packages installed beside the pinned requirements
 (certifi, idna, urllib3 and requests) had raised no alert. Since the change of 17 December, none is missed.
