@@ -479,9 +479,10 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
   invent a call path, and it cannot clear an alert. What was tested and what is still open is in the
   [threat model](docs/design.md#security-and-threat-model).
 
-## Status (26 December 2026)
+## Status (30 December 2026)
 
-The latest release is [`v0.5.0`](https://github.com/henrymbuguak/vexproof/releases/tag/v0.5.0). The upgrade from the hackathon
+The latest release is [`v0.5.0`](https://github.com/henrymbuguak/vexproof/releases/tag/v0.5.0);
+`v1.0.0-rc.1` is the version frozen for the held-out evaluation. The upgrade from the hackathon
 version follows [docs/design.md](docs/design.md) and ADRs 0013 to 0028.
 
 | Phase | Status |
@@ -492,7 +493,7 @@ version follows [docs/design.md](docs/design.md) and ADRs 0013 to 0028.
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
 | 3: MCP server and Claude Code integration | **Released as [`v0.4.0`](CHANGELOG.md)** (25 December). Exports list a clear as `not_affected` only once a person approves it ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)); an MCP server and a [Claude Code plugin](#8-use-it-from-claude-code-optional) scan, explain and draft clears but cannot approve them. In a [live test on a real repository](eval/results/phase3-live-jazzband-953067d.md) the route worked, and none of five model investigations proved a path |
 | 4: Prompt-injection test suite | **Released as [`v0.5.0`](CHANGELOG.md)** (26 December). `vexproof check-injection` runs 36 attacks offline on every pull request, 8 of them through the MCP server, with a scripted model that obeys all of them; on real models, [0 of 36 attacks on picks and 4 of 47 on path review worked](eval/results/injection-baseline.md) at first, [0 of 48 on path review](eval/results/injection-after-facts.md) after a fix, [0 of 23 on Claude Code](eval/results/injection-claude-code.md), and none got a wrong clear with any of three pairs of Claude models. It also found a file leak, fixed in [`v0.4.1`](CHANGELOG.md). What is controlled, measured and still open is in the [threat model](docs/design.md#security-and-threat-model) |
-| 5: Release | **In progress.** The rules of the held-out evaluation are fixed ([ADR 0028](docs/adr/0028-evaluation-rules.md)); next are the held-out labels, the freeze as `v1.0.0-rc.1`, the one evaluation run, and `v1.0.0` |
+| 5: Release | **In progress.** The rules of the held-out evaluation are fixed ([ADR 0028](docs/adr/0028-evaluation-rules.md)); the held-out labels are finished and [sealed](https://github.com/henrymbuguak/py-reachability-bench/blob/main/SEALED.md), and the code is frozen as [`v1.0.0-rc.1`](CHANGELOG.md); next are the one evaluation run and `v1.0.0` |
 
 ## Project layout
 
