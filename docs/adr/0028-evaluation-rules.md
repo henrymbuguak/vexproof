@@ -43,6 +43,9 @@ these rules:
 
 ## Commands
 
+These belong to `v1.0.0-rc.1`. The next held-out set is evaluated in three separate steps, with the commands in
+[ADR 0030](0030-what-v1-has-to-show.md#commands), and `vexproof bench` now scores tuning projects only.
+
 `DATASET` is the public benchmark at the commit the seal names. `SEALED` is the sealed repository at
 the sealed commit: the held-out observations and labels are only there. If a project lacks either
 observation, or a project chosen by rule lacks labels, the run stops before any scan. A gap that

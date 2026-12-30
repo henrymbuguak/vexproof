@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -91,31 +91,6 @@ def load_runs(folder: Path) -> tuple[Observation, ...]:
         for kind in RUNS
         if (path := folder / f"{kind}.json").is_file()
     )
-
-
-def require_material(
-    material: Iterable[tuple[BenchProject, Sequence[Observation], Sequence[Label] | None]],
-    allowed: Collection[str],
-) -> None:
-    """Refuse a held-out run that lacks what it is checked against (ADR 0028).
-
-    Without it the clears are reported as unchecked, and the only run there is would be spent on
-    a wrong path. Every project needs both observations and every project chosen by rule needs
-    labels, unless it is named in `allowed`: a gap that Curation has explained.
-    """
-    gaps = []
-    for project, runs, labels in material:
-        lacks = ["observations"] if len(runs) < len(RUNS) else []
-        if labels is None and project.selection != BY_HAND:
-            lacks.append("labels")
-        if lacks and project.name not in allowed:
-            gaps.append(f"{project.name} ({' and '.join(lacks)})")
-    if gaps:
-        raise IngestError(
-            f"nothing was scanned: {len(gaps)} held-out projects lack material: {', '.join(gaps)}."
-            " Pass the sealed folders with --observations and --labels, and name a project whose"
-            " gap is explained with --allow-missing"
-        )
 
 
 def merge(runs: Sequence[Observation]) -> Observation:
@@ -415,6 +390,7 @@ class BenchResult:
     advisories: str = "the live OSV API"
     failed: tuple[FailedProject, ...] = ()
     scope: str = ""  # which of the dataset's projects these are, when not all of them
+    listed: int = 0  # alerts on a mixed list, when only those have labels (evaluate/held_out.py)
 
     @property
     def clears(self) -> tuple[Clear, ...]:
@@ -569,7 +545,7 @@ def score_project(
 ) -> ProjectResult:
     cleared = tuple(f for f in record.findings if f.verdict is Verdict.NOT_AFFECTED)
     checked = None if labels is None else check_labels(record.findings, labels)
-    claims = [f for f in record.findings if _held(f)]
+    claims = [f for f in record.findings if is_held(f)]
     if not runs:
         return ProjectResult(
             project,
@@ -611,7 +587,7 @@ def score_project(
     )
 
 
-def _held(finding: Finding) -> bool:
+def is_held(finding: Finding) -> bool:
     """An open alert whose vulnerable modules the scan calls never loaded, without clearing it."""
     return finding.probably_not_loaded is not None and bool(relevant_modules(finding))
 
@@ -760,11 +736,16 @@ def _label_rows(result: BenchResult) -> list[str]:
     if not result.labelled:
         return []
     names = ", ".join(name for name, _ in result.labelled)
+    if result.listed:
+        names = f"among the {result.listed} alerts that have labels"
+    never_raised = (
+        f"| Advisories labelled reachable that no alert raised ({names}) "
+        f"| {len(result.missed_reachable)} |"
+    )
     return [
         f"| Clears on an advisory labelled reachable ({names}) "
         f"| {len(result.labelled_reachable)} |",
-        f"| Advisories labelled reachable that no alert raised ({names}) "
-        f"| {len(result.missed_reachable)} |",
+        *([] if result.listed else [never_raised]),
         f"| Reported reachable, labelled reachable ({names}) "
         f"| {sum(check.affected_reachable for _, check in result.labelled)} |",
         f"| Reported reachable, labelled not-reachable ({names}) | {_alarms(result)} |",
@@ -804,6 +785,16 @@ def _label_section(result: BenchResult) -> list[str]:
         " scan. A clear on an advisory labelled reachable is a wrong clear. An advisory"
         " labelled reachable that no alert raised was never seen, so no false-clear figure"
         " shows it.",
+        *(
+            [
+                "",
+                f'Only {result.listed} alerts have labels here: every clear and every "never'
+                ' loaded" claim, mixed with as many others. So these counts do not describe all'
+                " alerts, and an advisory that no alert raised cannot show up (ADR 0030).",
+            ]
+            if result.listed
+            else []
+        ),
         "",
         "| Project | Labels | Clears, labelled not-reachable | Clears, labelled reachable "
         "| Clears, unknown or unlabelled | Open, labelled not-reachable "
@@ -946,9 +937,10 @@ def to_json(result: BenchResult) -> dict[str, Any]:
         "unobserved_clears": len(result.unobserved),
         "closure_missed": result.closure_missed,
         "labelled_reachable_clears": [f"{n}:{f.advisory.id}" for n, f in result.labelled_reachable],
-        "missed_reachable": [
-            f"{n}:{lb.advisory}:{lb.package}" for n, lb in result.missed_reachable
-        ],
+        # with labels on listed alerts only, an advisory no alert raised has no label to show it
+        "missed_reachable": None
+        if result.listed
+        else [f"{n}:{lb.advisory}:{lb.package}" for n, lb in result.missed_reachable],
         "affected_reachable": sum(check.affected_reachable for _, check in result.labelled),
         "false_alarms": [
             {
@@ -973,6 +965,7 @@ def to_json(result: BenchResult) -> dict[str, Any]:
         "group_upper_bound": result.group_bound,
         "clear_upper_bound": result.clear_bound,
         "scope": result.scope,
+        "labelled_alerts_only": result.listed or None,
         "never_loaded_left_open": _claims_json(result.held) | {"unchecked": result.held_unchecked},
         "never_loaded_all": _claims_json(result.never_loaded),
         "model_errors": dict(result.model_errors),
