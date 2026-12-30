@@ -1,6 +1,6 @@
 [project]
 name = "vexproof"
-version = "0.6.0"
+version = "1.0.0-rc.2"
 description = "Evidence-backed vulnerability triage: which dependency CVEs actually reach your code. The AI proposes. The verifier proves."
 readme = "README.md"
 authors = [{ name = "Henry Mbugua" }]

@@ -3,7 +3,14 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
-## Unreleased
+## 1.0.0-rc.2 - Frozen for the second held-out evaluation
+
+The second release candidate for `v1.0.0`, tagged so that the evaluation on 25 projects not seen before runs on code
+that cannot change afterwards. That evaluation has not run yet, and `v1.0.0` follows only if it meets the target of
+[ADR 0030](docs/adr/0030-what-v1-has-to-show.md). On the tuning set every verdict is the same as in `v0.6.0`
+([results](eval/results/tuning-d96bb8c.md)).
+
+**For everyday use, stay on `v0.6.0` or wait for `v1.0.0`.** The GitHub Actions example still points at `v0.6.0`.
 
 ### Added
 
