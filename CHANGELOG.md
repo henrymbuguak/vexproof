@@ -5,6 +5,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
+### Changed
+
+- Updated `fastmcp` to 4.2.10, `typer` to 0.29.4, `hypothesis` to 6.177.0 and `types-pyyaml` to 6.0.12.20261216. No
+  verdict changes on the tuning projects.
+
 ### Fixed
 
 - The README and the benchmark guide said that the sessions that write the benchmark's labels never see vexproof.
