@@ -1,7 +1,7 @@
 {
   "name": "vexproof",
   "displayName": "vexproof",
-  "version": "1.0.0-rc.1",
+  "version": "0.6.0",
   "description": "Find which dependency alerts reach your code, with evidence. Clears wait for your approval.",
   "author": { "name": "Henry Mbugua" },
   "homepage": "https://github.com/henrymbuguak/vexproof",

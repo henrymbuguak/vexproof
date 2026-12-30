@@ -1745,7 +1745,7 @@ wheels = [
 
 [[package]]
 name = "vexproof"
-version = "1.0.0rc1"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
