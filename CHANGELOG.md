@@ -5,6 +5,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
+### Decided
+
+- What `v1.0.0` has to show on projects not seen before ([ADR 0030](docs/adr/0030-what-v1-has-to-show.md)): no wrong
+  clear, and a bound below 10% on the claim "never loaded by your code". Clears stay as strict as they are.
+
 ### Changed
 
 - Updated `fastmcp` to 4.2.10, `typer` to 0.29.4, `hypothesis` to 6.177.0 and `types-pyyaml` to 6.0.12.20261216. No

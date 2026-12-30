@@ -763,6 +763,8 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Count a command that Python code runs as use of the package, which is the cause of the 4 wrong clears (ADR 0029)
 - [x] Find why "never loaded" claims on open alerts were wrong for 20 of 229, and 13 of 94 on the projects picked by hand: 31 of the 33 are corrected (ADR 0023)
 - [x] Write the README, threat model and benchmark documentation, with the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
+- [x] Fix in advance what `v1.0.0` has to show (ADR 0030)
+- [ ] Show "probably not loaded" as a result of its own, then freeze a release candidate and evaluate it on 25 new projects (ADR 0030)
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream
 
@@ -889,7 +891,7 @@ The work stays in [henrymbuguak/vexproof](https://github.com/henrymbuguak/vexpro
 | `v0.5.0` | Claude as the default, injection suite passed, build and CI commands count as use | 26 Dec 2026 (end of Phase 4) |
 | `v1.0.0-rc.1` | Frozen for the held-out evaluation | 30 Dec 2026, during Phase 5 |
 | `v0.6.0` | The causes found by the held-out evaluation, fixed | 30 Dec 2026, during Phase 5 |
-| `v1.0.0` | A better held-out result, on projects not seen before | Not dated |
+| `v1.0.0` | The held-out target of [ADR 0030](adr/0030-what-v1-has-to-show.md), met on 25 projects not seen before | Not dated |
 
 Release tags go on `develop`; `main` never moves. Each release gets a changelog entry and a results file under `eval/results/`, named by commit as the existing ones are.
 
