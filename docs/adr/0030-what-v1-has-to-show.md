@@ -29,6 +29,8 @@ them open. Runs could check 263 of these, in 94 groups. ADR 0028 already measure
    cannot be proposed or approved as clears, and are not described as safe.
 3. **The next held-out set has 25 new projects,** chosen by a new version of the selection rule that is frozen before
    its search runs. The number is fixed: none is added or replaced after a result is known.
+   If the search finds fewer than 25, the set is the projects it found, and point 4 applies to them unchanged. The
+   number found is published before any workload is written. *(Added on 2026-12-30, before the search ran.)*
 4. **`v1.0.0` is released only if both hold** on those projects, for a frozen release candidate:
    - **"Never loaded" claims, left open:** the approximate 95% upper bound per group is below 10%.
    - **Clears:** none is wrong. If fewer than 14 groups could be checked, the release says plainly that the evidence for
