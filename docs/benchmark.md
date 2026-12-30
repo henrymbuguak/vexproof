@@ -46,8 +46,12 @@ December this page said that the labelling sessions never see vexproof. That was
   of vexproof's tools and their short instructions. The sessions' records show no call to any of them.
 - **vexproof's development session wrote part of the harness** that records the runs, and the first workloads for shop
   and justdjango came from this repository.
-- **The two sides exchanged messages about harness problems.** On 12 December one of them passed details of held-out
-  workloads to the development session, which should not have seen them.
+- **Details of held-out workloads reached the development sessions.** Between 3 and 12 December the maintainer pasted at
+  least 10 progress updates from the labelling side that held such details, four of them on 12 December. One, on 8
+  December, also said how a held-out project's packaging advisories had been labelled.
+- **vexproof's development session influenced one held-out workload.** On 16 and 17 December the two sides messaged each
+  other directly about requests that stalled. The final server settings of that workload follow the development
+  session's advice. The labelling side reports that the recorded functions and modules did not change.
 
 What this touches: the four wrong clears in the held-out result were found by runs, which recorded that the
 modules loaded, and not by labels. Of the 33 wrong "never loaded" claims, 22 were found by runs and 11 by labels.
