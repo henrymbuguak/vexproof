@@ -16,7 +16,7 @@ from fastmcp.client.transports import StdioTransport
 from fastmcp.exceptions import ToolError
 from typer.testing import CliRunner
 
-from tests.report_fixtures import mixed
+from tests.report_fixtures import UNLOADED, finding, mixed
 from vexproof import cli
 from vexproof.approvals.store import open_store
 from vexproof.config import Settings
@@ -219,6 +219,19 @@ def test_an_open_alert_is_never_called_safe(demo: Session) -> None:
     assert told["why_open"]
 
 
+def test_probably_not_loaded_is_a_priority_and_not_a_verdict(settings: Settings) -> None:
+    later = finding("GHSA-later", notes=(UNLOADED,)).model_dump(mode="json")
+    save(settings, DEMO | {"findings": [later]})
+    opened = session(settings)
+    [shown] = opened.call("list_alerts", scan_id=SCAN_ID)["alerts"]
+    assert (shown["verdict"], shown["priority"]) == ("under_investigation", "probably not loaded")
+    told = opened.call("explain_evidence", scan_id=SCAN_ID, alert_id=later["id"])
+    assert "could not rule it out: do not treat this alert as safe" in told["claim"]
+    assert opened.read(f"vexproof://scan/{SCAN_ID}/report")["probably_not_loaded"] == 1
+    with pytest.raises(ToolError):
+        opened.call("propose_vex", scan_id=SCAN_ID, alert_id=later["id"])
+
+
 def test_a_clear_says_where_its_review_stands(demo: Session, settings: Settings) -> None:
     def told() -> dict[str, Any]:
         return demo.call("explain_evidence", scan_id=SCAN_ID, alert_id=CLEAR["id"])
@@ -306,8 +319,8 @@ def test_long_lists_and_every_verdict_are_bounded(settings: Settings) -> None:
     opened = session(settings)
     alert = opened.call("get_alert", scan_id=SCAN_ID, alert_id=findings[0]["id"])
     assert alert["aliases"][-1] == "and 70 more"
-    for finding in findings:
-        opened.call("explain_evidence", scan_id=SCAN_ID, alert_id=finding["id"])
+    for each in findings:
+        opened.call("explain_evidence", scan_id=SCAN_ID, alert_id=each["id"])
 
 
 def test_the_spending_limit_covers_every_scan_together(

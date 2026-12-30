@@ -36,6 +36,7 @@ TIER_CLASS = {
     Tier.FIX_NOW: "now",
     Tier.FIX_SOON: "soon",
     Tier.REVIEW: "review",
+    Tier.PROBABLY_NOT_LOADED: "later",
     Tier.NOT_AFFECTED: "clear",
 }
 SHOWN_OPEN = 12  # open alerts listed before "show the rest"
@@ -59,6 +60,7 @@ class Outcomes:
     reachable: int
     certain: int
     open: int
+    unloaded: int = 0  # of the open ones: probably not loaded
 
     def share(self, part: int) -> float:
         return 100 * part / self.total if self.total else 0.0
@@ -142,6 +144,7 @@ def result_view(
         reachable=counts[Outcome.PATH_CERTAIN] + counts[Outcome.PATH_REVIEWED],
         certain=counts[Outcome.PATH_CERTAIN],
         open=counts[Outcome.OPEN],
+        unloaded=sum(f.probably_not_loaded is not None for f in record.findings),
     )
     evaluation = (
         evaluate(record, load_observation(observation), gold) if observation is not None else None
@@ -205,4 +208,6 @@ def verdict_sentence(item: Ranked) -> str:
         return "Reachable: a verified call path runs from your code to the vulnerable function."
     if finding.verdict is Verdict.NOT_AFFECTED:
         return "Not affected: the vulnerable code is never loaded by your code."
+    if finding.probably_not_loaded is not None:
+        return "Open: probably not loaded by your code, but that is not proven."
     return "Open: there is no verified evidence either way yet."

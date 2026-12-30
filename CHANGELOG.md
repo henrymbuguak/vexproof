@@ -5,6 +5,13 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
+### Added
+
+- **Probably not loaded:** open alerts for which the scan found nothing that loads the vulnerable module, but could not
+  rule it out, now have a priority of their own, after the other open alerts. The command line, the web app, the HTML
+  report and the MCP server show it. They stay open: they are exported as `under_investigation` and cannot be approved
+  as clears. Known-exploited ones stay in *review*. No verdict changes (ADR 0030).
+
 ### Decided
 
 - What `v1.0.0` has to show on projects not seen before ([ADR 0030](docs/adr/0030-what-v1-has-to-show.md)): no wrong

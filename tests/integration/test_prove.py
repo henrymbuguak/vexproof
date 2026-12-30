@@ -10,6 +10,7 @@ from typer.testing import CliRunner
 
 from tests.codebase import FRAME, LIBRARY, PILLOW, write_project
 from tests.llm_fakes import scripted_stack, tool_reply
+from tests.report_fixtures import UNLOADED
 from tests.trees import make_tree
 from vexproof import cli
 from vexproof.domain import Advisory, Candidate, Evidence, Finding, Level, Package, Verdict
@@ -110,7 +111,13 @@ def test_prove_clears_traces_and_leaves_open(tmp_path: Path) -> None:
         "path_certain": 1,
         "path_reviewed": 0,
         "open": 2,
+        "open_probably_not_loaded": 0,
     }
+    later = FINDINGS[0].model_copy(
+        update={"evidence": Evidence(level=Level.L2_MODULE, notes=(UNLOADED,))}
+    )
+    counts = verdict_counts([later, FINDINGS[1]])
+    assert (counts["open"], counts["open_probably_not_loaded"]) == (2, 1)
 
 
 def test_prove_without_model_or_tracing(tmp_path: Path) -> None:

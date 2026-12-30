@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from tests.report_fixtures import DJANGO, INTERNAL, PUBLIC, finding, mixed
+from tests.report_fixtures import DJANGO, INTERNAL, PUBLIC, UNLOADED, finding, mixed
 from vexproof.domain import Level, ServiceProfile, Verdict
 from vexproof.report.context import package_purl, product_purl, short_symbol
 from vexproof.report.priority import (
@@ -176,3 +176,32 @@ def test_upgrade_plan_edge_cases() -> None:
     assert weird.major_jump is False
     minor = upgrade_plan(rank([finding("A", fixed_in="4.3.1")]))[0]
     assert minor.major_jump is False
+
+
+def test_probably_not_loaded_comes_after_the_other_open_alerts() -> None:
+    severe = finding("GHSA-later", cvss=9.9, notes=(UNLOADED,))
+    exploited = finding("GHSA-kev", kev=True, notes=(UNLOADED,))
+    mild = finding("GHSA-mild", cvss=2.0)
+    ranked = rank([severe, exploited, mild])
+    assert [(r.finding.advisory.id, r.tier) for r in ranked] == [
+        ("GHSA-kev", Tier.REVIEW),  # an unproven claim never moves a known-exploited alert down
+        ("GHSA-mild", Tier.REVIEW),
+        ("GHSA-later", Tier.PROBABLY_NOT_LOADED),
+    ]
+    assert ranked[-1].outcome is Outcome.OPEN
+    assert ranked[-1].headline == (
+        "probably not loaded: the scan found nothing that loads PIL.ImageMath, "
+        "but could not rule it out"
+    )
+    # it still needs its upgrade, unlike a clear
+    assert [u.resolves for u in upgrade_plan(ranked)] == [("GHSA-kev", "GHSA-later", "GHSA-mild")]
+
+
+def test_only_an_open_alert_is_probably_not_loaded() -> None:
+    cleared = finding("a", verdict=Verdict.NOT_AFFECTED, notes=(UNLOADED,))
+    reached = finding("b", verdict=Verdict.AFFECTED, notes=(UNLOADED,))
+    by_command = finding("c", notes=("not imported by your code: black; not cleared because x",))
+    for item in (cleared, reached, by_command, finding("d")):
+        assert item.probably_not_loaded is None
+    assert finding("e").model_copy(update={"evidence": None}).probably_not_loaded is None
+    assert finding("f", notes=(UNLOADED,)).probably_not_loaded == "PIL.ImageMath"

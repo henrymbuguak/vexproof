@@ -22,6 +22,10 @@ class Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+NEVER_LOADED = "never loaded by your code"  # opens the note, whether or not the alert is cleared
+NOT_CLEARED = "; not cleared because "  # what follows it says why the claim is not relied on
+
+
 class Verdict(StrEnum):
     """Values match OpenVEX statuses so export is a direct mapping."""
 
@@ -172,6 +176,20 @@ class Finding(Frozen):
         default=None, description="OpenVEX justification when verdict is not_affected"
     )
     evidence: Evidence | None = None
+
+    @property
+    def probably_not_loaded(self) -> str | None:
+        """For an open alert that the scan calls never loaded without clearing it: the modules.
+
+        A hint about which open alerts matter least, not a verdict (ADR 0030): it is never
+        exported as `not_affected`, and nobody can approve it.
+        """
+        if self.verdict is not None or self.evidence is None:
+            return None
+        claims = [n for n in self.evidence.notes if n.startswith(NEVER_LOADED)]
+        if not claims:
+            return None
+        return claims[-1].removeprefix(f"{NEVER_LOADED}: ").split(NOT_CLEARED, maxsplit=1)[0]
 
 
 class ServiceProfile(Frozen):

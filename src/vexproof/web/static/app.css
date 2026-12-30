@@ -698,6 +698,12 @@ fieldset.profile legend {
   color: var(--review);
   background: var(--review-bg);
 }
+.badge-later {
+  white-space: normal; /* the longest label: two lines in a list */
+  color: var(--review);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--review);
+}
 .badge-clear {
   color: var(--clear);
   background: var(--clear-bg);

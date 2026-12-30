@@ -30,6 +30,11 @@ INTERNAL = ServiceProfile(
 )
 HOSTILE = '<script>alert(1)</script> [bold]x[/bold] "quoted" & :cloud:'
 
+UNLOADED = (
+    "never loaded by your code: PIL.ImageMath; not cleared because reached code imports modules by "
+    "computed name that no framework rule covers: gunicorn.util:12"
+)
+
 CHAIN = (
     Hop(file="shop/admin.py", line=20, symbol="shop.admin", via="start"),
     Hop(file="PIL/Image.py", line=2549, symbol="PIL.Image.open"),

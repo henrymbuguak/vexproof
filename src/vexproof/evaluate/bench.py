@@ -47,7 +47,7 @@ from vexproof.domain import (
 )
 from vexproof.errors import IngestError
 from vexproof.evaluate.score import Evaluation, Observation, ScanRecord, evaluate, load_observation
-from vexproof.evidence.clear import NEVER_LOADED, relevant_modules
+from vexproof.evidence.clear import relevant_modules
 
 ClearKind = Literal["module", "package"]
 RUNS = ("sweep", "workload")
@@ -613,12 +613,7 @@ def score_project(
 
 def _held(finding: Finding) -> bool:
     """An open alert whose vulnerable modules the scan calls never loaded, without clearing it."""
-    return (
-        finding.verdict is None
-        and finding.evidence is not None
-        and any(note.startswith(NEVER_LOADED) for note in finding.evidence.notes)
-        and bool(relevant_modules(finding))
-    )
+    return finding.probably_not_loaded is not None and bool(relevant_modules(finding))
 
 
 def count_model_errors(scan: Mapping[str, Any]) -> int:

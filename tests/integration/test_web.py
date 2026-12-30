@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.report_fixtures import HOSTILE, SOURCE, finding, mixed
+from tests.report_fixtures import HOSTILE, SOURCE, UNLOADED, finding, mixed
 from vexproof.approvals.store import ApprovalStore
 from vexproof.config import Settings
 from vexproof.domain import Finding, Verdict
@@ -194,6 +194,22 @@ def test_a_scan_from_start_to_result(client: TestClient) -> None:
     findings = client.get(f"/scans/{job_id}/download/findings.json").json()
     assert len(findings["findings"]) == 6
     assert client.get(f"/scans/{job_id}/download/other").status_code == 404
+
+
+def test_alerts_that_are_probably_not_loaded_have_their_own_place(tmp_path: Path) -> None:
+    later = [finding(f"GHSA-l{i:02}", notes=(UNLOADED,)) for i in range(13)]
+    app = create_app(_settings(tmp_path), _runner(_document(*mixed(), *later)), _config(tmp_path))
+    with TestClient(app) as client:
+        job_id = _start(client)
+        _wait(client, job_id)
+        html = client.get(f"/scans/{job_id}").text
+        assert 'href="#unloaded"' in html
+        assert "Show the other 1 alerts that are probably not loaded" in html
+        assert "13 of them probably never load" in html
+        alert = client.get(f"/scans/{job_id}/alerts/GHSA-l00--pillow").text
+        assert "Open: probably not loaded by your code, but that is not proven." in alert
+        assert f'href="/scans/{job_id}#unloaded"' in alert
+        assert "Review this clear" not in alert  # nobody can approve it
 
 
 def test_a_clear_is_exported_as_not_affected_once_approved(tmp_path: Path) -> None:

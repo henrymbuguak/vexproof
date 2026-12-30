@@ -103,6 +103,7 @@ def test_cli_scan_writes_json(
             "path_certain": 0,
             "path_reviewed": 0,
             "open": 3,
+            "open_probably_not_loaded": 0,
         },
     }
     assert payload["findings"][0]["signals"]["in_kev"] is True

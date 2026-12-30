@@ -16,12 +16,11 @@ from __future__ import annotations
 
 from packaging.utils import canonicalize_name
 
-from vexproof.domain import Finding, Level, Verdict
+from vexproof.domain import NEVER_LOADED, NOT_CLEARED, Finding, Level, Verdict
 from vexproof.static.levels import NOT_IN_EXECUTE_PATH
 from vexproof.static.modules import ModuleReach
 
 MODULE_NOT_LOADED = "module_not_loaded"
-NEVER_LOADED = "never loaded by your code"  # opens the note, whether or not the alert is cleared
 NOT_IMPORTED = "not imported by your code"  # all that is known of a package a command may run
 
 
@@ -57,17 +56,14 @@ def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
     shown = ", ".join(sorted(modules)[:4])
     ran = reach.built.get(finding.package)
     if ran is not None and (ran.named or ran.any_tool or not _used(finding, reach)):
-        note = f"{NOT_IMPORTED}: {shown}; not cleared because {ran.reason}"
+        note = f"{NOT_IMPORTED}: {shown}{NOT_CLEARED}{ran.reason}"
         return _with(finding, notes=(*evidence.notes, note))
     if reach.blockers:
-        note = f"{NEVER_LOADED}: {shown}; not cleared because {reach.blockers[0]}"
+        note = f"{NEVER_LOADED}: {shown}{NOT_CLEARED}{reach.blockers[0]}"
         return _with(finding, notes=(*evidence.notes, note))
     if evidence.native_changes:
         files = ", ".join(evidence.native_changes[:3])
-        note = (
-            f"{NEVER_LOADED}: {shown}; not cleared because the fix also changes "
-            f"compiled code ({files})"
-        )
+        note = f"{NEVER_LOADED}: {shown}{NOT_CLEARED}the fix also changes compiled code ({files})"
         return _with(finding, notes=(*evidence.notes, note))
     updated = evidence.model_copy(
         update={
