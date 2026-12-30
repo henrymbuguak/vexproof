@@ -34,3 +34,9 @@ tuned on the cases they are scored on. A leaked split cannot be repaired after t
 Held-out results may look worse than today's small-sample numbers. Reaching a per-group bound
 under 2% needs about 150 groups, which means more projects and more package versions, not more
 alerts from the same ones.
+
+## Where practice fell short (added 2026-12-30)
+The rule that the curation role never sees vexproof, and development never sees held-out material, was not fully
+kept for the first held-out set. vexproof's plugin was visible, and never called, while 27 of the 36 projects were
+labelled, and one message passed details of held-out workloads to development. The full account is in
+[docs/benchmark.md](../benchmark.md#how-separate-the-two-sides-were).

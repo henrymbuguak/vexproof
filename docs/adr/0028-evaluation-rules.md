@@ -91,3 +91,5 @@ VEXPROOF_MODEL_API=anthropic VEXPROOF_MODEL=claude-haiku-5-5 VEXPROOF_MODEL_EFFO
 - **Rule 2 was not carried out.** The project's owner decided against the paid run because of its cost, after the
   first result was known. No held-out figure for reachable verdicts or false alarms exists, and none is claimed.
 - One project was run a second time after a network timeout, as rule 5 allows.
+- The separation between labelling and development, which these rules build on, was not complete
+  ([ADR 0019](0019-held-out-benchmark-split.md)).
