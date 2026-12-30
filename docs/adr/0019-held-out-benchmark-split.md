@@ -38,5 +38,6 @@ alerts from the same ones.
 ## Where practice fell short (added 2026-12-30)
 The rule that the curation role never sees vexproof, and development never sees held-out material, was not fully
 kept for the first held-out set. vexproof's plugin was visible, and never called, while 27 of the 36 projects were
-labelled, and one message passed details of held-out workloads to development. The full account is in
+labelled. At least 10 pasted updates passed details of held-out workloads to development, and development advised on
+the server settings of one held-out workload. The full account is in
 [docs/benchmark.md](../benchmark.md#how-separate-the-two-sides-were).
