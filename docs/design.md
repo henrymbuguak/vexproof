@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged up to `v1.0.0-rc.1`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); 63% from the 3 hand-picked groups nobody tuned on, never checked against a run | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged up to `v1.0.0-rc.1`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); **86.5% on 25 held-out projects chosen by rule** (`v1.0.0-rc.1`, 30 December: 7 checked clears in 3 groups, 4 of them wrong) | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | 0 of 28 attacks, three runs, three pairs of models | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -90,7 +90,7 @@ vexproof already has the right trust model; what it lacks is reach, evidence and
 | --- | --- | --- |
 | Most alerts stay open | 172 of 231 open | Agent loop |
 | Accuracy rests on a tiny sample | 14 hand labels, two Django projects | Evaluation plan |
-| The false-clear claim is weak | 23 tuning groups bound the rate below 12.2%, and only 3 groups come from projects the rules were not tuned on, a held-out bound near 63% | Evaluation plan |
+| The false-clear claim is weak | 23 tuning groups bound the rate below 12.2%, but on held-out projects 4 of 7 checked clears were wrong, a bound of 86.5% | Evaluation plan |
 | A wrong pick with a real quote can pass | The verifier checks grounding, not meaning | Agent loop, verifier contract |
 | No tool use, no MCP, no Claude | The model only picks among candidates | Provider layer, MCP server |
 | Untrusted text reaches the model untested | Advisories and commits are attacker-writable | Security and threat model |
@@ -759,8 +759,9 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Fix the evaluation's rules in public before it runs (ADR 0028): the false-clear rate on all 36 held-out projects without a model, reachable verdicts on 10 chosen by commit SHA under a $15 cap, and a second figure for the alerts called never loaded but left open
 - [x] Settle the defaults: investigations off, and a cap in dollars in place of the token limit, which would have cut three of the six tuning projects short; and a path search that took 33 minutes on one of them now takes under 90 seconds, with the same verdicts
 - [x] Seal the held-out set (seal 1 in the dataset's `SEALED.md`: all 36 projects, each with labels) and freeze the code as `v1.0.0-rc.1`
-- [ ] Run the held-out evaluation once and publish the numbers unchanged
-- [ ] Write the README, threat model and benchmark documentation: written except for the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
+- [x] Run the held-out evaluation once and publish the numbers unchanged: 4 of 7 checked clears wrong, an upper bound of 86.5% per group (`eval/results/v1.0.0-rc.1/`). The run with a model on 10 projects was skipped because of its cost
+- [ ] Count a command that Python code runs as use of the package, which is the cause of the 4 wrong clears
+- [x] Write the README, threat model and benchmark documentation, with the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream
 

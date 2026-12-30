@@ -11,11 +11,17 @@ vexproof reads a Python project and its dependency alerts, and sorts the alerts 
 
 - **Reachable:** here is the call path from your code to the vulnerable function, file by file and
   line by line.
-- **Not affected:** your code never loads the vulnerable module. A person approves each of these
-  before it is exported.
+- **Not affected:** vexproof found that your code never loads the vulnerable module. **It can be wrong**,
+  so a person approves each of these before it is exported.
 - **Open:** vexproof could not decide, and says why.
 
 It never runs the project's code. A model is optional, and no clear ever depends on one.
+
+> [!WARNING]
+> **On projects it had never seen, 4 of the 7 clears that could be checked were wrong** (30 December 2026,
+> [the result](#how-well-it-works)). The project ran the tool `black` as a command from its own Python code,
+> which vexproof does not notice yet. Before you approve a clear, search your code for the package's name,
+> above all if the package is a command-line tool.
 
 ![The web app showing a verified call path from the shop's admin code to Pillow's vulnerable IcoFile.frame](docs/images/call-path.png)
 
@@ -62,10 +68,9 @@ settles 28 of them:
   calls, file by file and line by line, that leads from the shop's own code to the function
   with the bug. The ICO bug above is one of them: the shop's admin page accepts product image
   uploads, and Pillow reads each upload with whichever decoder matches the file, ICO included.
-- **14 cannot affect the shop.** The shop never loads the part of the package that contains
-  the bug, so nothing can call it.
-- **66 stay open for review,** each with the reason vexproof could not decide. vexproof never
-  marks an alert as harmless unless it can prove it.
+- **14 are cleared.** vexproof found that the shop never loads the part of the package that contains
+  the bug, and a run of the shop agreed.
+- **66 stay open for review,** each with the reason vexproof could not decide.
 
 ### Why it matters
 
@@ -96,30 +101,44 @@ Docker and records which modules load and which functions execute. Each advisory
 reachable, not reachable or unknown. The labels are written by separate AI sessions that never see
 vexproof or its output, each one is confirmed by a second method, and every one cites its evidence.
 
-These are the figures for `v0.5.0` on **six Django projects that vexproof's rules were written
-against**, so expect less on a project it has never seen:
+### On projects it had never seen
 
-| On 776 alerts | Result |
+This is the figure that matters most. 25 projects were chosen by a fixed rule, and `v1.0.0-rc.1` was scored on
+them once, by [rules published in advance](docs/adr/0028-evaluation-rules.md):
+
+| On 4,003 alerts, 25 projects | Result |
+| --- | --- |
+| Cleared, and checked by a run | 7, in 3 independent groups |
+| **Clears found wrong** | **4**, all of `black` in one project |
+| **Approximate 95% upper bound on the rate, per group** | **86.5%** |
+| Cleared, but not checked: no run installed that package version | 25 |
+
+- **vexproof clears very little on unseen code, and some of it was wrong.** With only 3 groups the bound
+  says little beyond that.
+- **The cause is known and not fixed yet.** The project runs `black` as a command from its own Python code, and
+  vexproof looks only for imports, start commands, Dockerfiles and CI files.
+- **Reachable verdicts were not measured here.** That part needs a paid model run, which was planned and then
+  skipped because of its cost, after this result was known.
+- 11 more projects, picked by hand, had no clear that could be checked.
+
+The full record is in [eval/results/v1.0.0-rc.1/held-out-run.md](eval/results/v1.0.0-rc.1/held-out-run.md).
+
+### On the projects it was built with
+
+These are the figures for **six Django projects that vexproof's rules were written against**. They show that
+nothing is broken there. They do not predict how it does on your project:
+
+| On 776 alerts, 6 projects | Result |
 | --- | --- |
 | Cleared | 35, in 23 independent groups |
-| Clears found wrong, by a run or by a label | **0**. The approximate 95% upper bound on the rate is 12.2% |
+| Clears found wrong, by a run or by a label | 0. The approximate 95% upper bound on the rate is 12.2% |
 | Reported reachable, and labelled reachable | 140 |
 | Reported reachable, but labelled not reachable (false alarms) | 47 |
 | Left open, though labelled reachable | 100 |
 
-Read them this way:
-
-- **Clears are few and careful.** None was wrong, but 23 groups are too few to promise much, which is
-  what the bound says.
 - **About one reachable verdict in four is a false alarm.** The call path exists in the code, but the
   label says the application does not run that function in production.
 - **An open alert is not a safe one.** 100 of the 240 alerts labelled reachable are still open.
-
-**The figure that matters more is still to come.** 36 other projects are set aside. 25 were chosen by a
-fixed rule and vexproof has never been run on them; they give the headline. The other 11 were picked by
-hand and scanned early on, so they are reported apart. All are scored once, by
-[rules published in advance](docs/adr/0028-evaluation-rules.md), and the result goes here unchanged
-with `v1.0.0`. It has not been run yet.
 
 Details, history and how to reproduce this: [docs/benchmark.md](docs/benchmark.md).
 
@@ -159,8 +178,9 @@ flowchart TB
      whichever function the model picked: the model's answer can stop a clear but never make one
      ([ADR 0020](docs/adr/0020-model-may-block-never-enable-clear.md)). vexproof works this out
      from your imports, from module names written as text in settings (such as Django's
-     `INSTALLED_APPS`), and from hand-written rules for how frameworks load code. If anything
-     loads code by a name vexproof cannot see, it refuses to clear.
+     `INSTALLED_APPS`), and from hand-written rules for how frameworks load code. If your code
+     imports a module by a name vexproof cannot work out, it refuses to clear. It does not yet notice a tool
+     that your Python code runs as a command.
    - **Reachable** when it finds a call path from your code to the vulnerable function. Most
      steps are **certain**: the code shows exactly which function gets called. Some are
      **uncertain**: a method is called on an object whose type Python only knows at run time.
@@ -450,9 +470,14 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
 
 ## Limitations
 
+- **Clears can be wrong.** On unseen projects 4 of 7 were ([figures](#how-well-it-works)).
+- **Commands that Python code runs are not read.** If your code calls `subprocess.run("black .")` or
+  `os.system(...)`, vexproof does not count it as use of `black`, and may clear it. This caused the four wrong
+  clears.
 - **Python only**, for packages from PyPI. vexproof scans local directories and public GitHub
   repositories.
-- **Most real projects clear little.** Of 12 projects outside the benchmark, 11 had no clear at all
+- **Most real projects clear little.** The 25 unseen projects had 32 clears among 4,003 alerts, on 3 of the
+  projects. Of 12 other projects outside the benchmark, 11 had no clear at all
   ([results](eval/results/outside-scans.md)). Code they reach loads modules by a name that is worked out
   while the program runs, so vexproof cannot rule anything out.
 - **It has false alarms and misses**, as [the figures above](#how-well-it-works) show. A call path says that code can
@@ -469,7 +494,7 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
   are checked against their running code use Django; Flask and FastAPI projects have no such check yet.
 - **Paths that start in `manage.py`** are reachable only by an operator, and vexproof does not
   label them that way yet.
-- **Some build commands are not read.** A package that a Dockerfile `RUN` step or a CI file runs is
+- **Some build commands are not read either.** A package that a Dockerfile `RUN` step or a CI file runs is
   not cleared ([ADR 0027](docs/adr/0027-build-and-ci-commands-are-use.md)). Makefiles, `tox.ini`,
   Jenkinsfiles, plugins named in a tool's own settings (`mkdocs.yml`) and what a CI action does inside are
   not read, so check a drafted clear of a tool.
@@ -482,7 +507,7 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
 ## Status (30 December 2026)
 
 The latest release is [`v0.5.0`](https://github.com/henrymbuguak/vexproof/releases/tag/v0.5.0);
-`v1.0.0-rc.1` is the version frozen for the held-out evaluation. The upgrade from the hackathon
+`v1.0.0-rc.1` is the version that the held-out evaluation measured. The upgrade from the hackathon
 version follows [docs/design.md](docs/design.md) and ADRs 0013 to 0028.
 
 | Phase | Status |
@@ -493,7 +518,7 @@ version follows [docs/design.md](docs/design.md) and ADRs 0013 to 0028.
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
 | 3: MCP server and Claude Code integration | **Released as [`v0.4.0`](CHANGELOG.md)** (25 December). Exports list a clear as `not_affected` only once a person approves it ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)); an MCP server and a [Claude Code plugin](#8-use-it-from-claude-code-optional) scan, explain and draft clears but cannot approve them. In a [live test on a real repository](eval/results/phase3-live-jazzband-953067d.md) the route worked, and none of five model investigations proved a path |
 | 4: Prompt-injection test suite | **Released as [`v0.5.0`](CHANGELOG.md)** (26 December). `vexproof check-injection` runs 36 attacks offline on every pull request, 8 of them through the MCP server, with a scripted model that obeys all of them; on real models, [0 of 36 attacks on picks and 4 of 47 on path review worked](eval/results/injection-baseline.md) at first, [0 of 48 on path review](eval/results/injection-after-facts.md) after a fix, [0 of 23 on Claude Code](eval/results/injection-claude-code.md), and none got a wrong clear with any of three pairs of Claude models. It also found a file leak, fixed in [`v0.4.1`](CHANGELOG.md). What is controlled, measured and still open is in the [threat model](docs/design.md#security-and-threat-model) |
-| 5: Release | **In progress.** The rules of the held-out evaluation are fixed ([ADR 0028](docs/adr/0028-evaluation-rules.md)); the held-out labels are finished and [sealed](https://github.com/henrymbuguak/py-reachability-bench/blob/main/SEALED.md), and the code is frozen as [`v1.0.0-rc.1`](CHANGELOG.md); next are the one evaluation run and `v1.0.0` |
+| 5: Release | **In progress.** The rules of the held-out evaluation are fixed ([ADR 0028](docs/adr/0028-evaluation-rules.md)); the held-out labels are finished and [sealed](https://github.com/henrymbuguak/py-reachability-bench/blob/main/SEALED.md), and the evaluation ran on the frozen [`v1.0.0-rc.1`](CHANGELOG.md): 4 of 7 checked clears were wrong ([record](eval/results/v1.0.0-rc.1/held-out-run.md)). Next is fixing the cause |
 
 ## Project layout
 
