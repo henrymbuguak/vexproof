@@ -99,8 +99,9 @@ settles 28 of them:
 vexproof is measured on projects that really run. A public benchmark,
 [py-reachability-bench](https://github.com/henrymbuguak/py-reachability-bench), starts each project in
 Docker and records which modules load and which functions execute. Each advisory is also labelled
-reachable, not reachable or unknown. The labels are written by separate AI sessions that never see
-vexproof or its output, each one is confirmed by a second method, and every one cites its evidence.
+reachable, not reachable or unknown. The labels are written by AI sessions kept apart from
+vexproof's development, and each one is confirmed by a second method. The same person maintains both projects,
+and the separation [was not complete](docs/benchmark.md#how-separate-the-two-sides-were).
 
 ### On projects it had never seen
 

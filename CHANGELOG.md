@@ -5,6 +5,12 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
+### Fixed
+
+- The README and the benchmark guide said that the sessions that write the benchmark's labels never see vexproof.
+  That was not exact, and they now say [how separate the two sides
+  were](docs/benchmark.md#how-separate-the-two-sides-were). No figure changes.
+
 ## 0.6.0 - Fixes from the held-out evaluation
 
 The held-out evaluation measured `v1.0.0-rc.1` on projects it had never seen, and 4 of the 7 clears that could be

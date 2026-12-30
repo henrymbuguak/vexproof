@@ -27,13 +27,32 @@ vexproof's.
 | Labels | For each advisory and installed package: `reachable`, `not-reachable` or `unknown`, with evidence and a second method that confirms it |
 | Advisory snapshot | One dated copy of the OSV database, checked by SHA-256, so a later run sees the same alerts |
 
-**Who writes the labels.** Separate AI agent sessions, in a role that never sees vexproof, its rules or its
-output ([HELD-OUT.md](https://github.com/henrymbuguak/py-reachability-bench/blob/main/HELD-OUT.md)). When
+**Who writes the labels.** AI agent sessions kept apart from vexproof's development, and never working from its
+output ([HELD-OUT.md](https://github.com/henrymbuguak/py-reachability-bench/blob/main/HELD-OUT.md)). The
+separation [was not complete](#how-separate-the-two-sides-were). When
 two methods disagree, the label is `unknown`. Every reachable label, every label about native code, and at
 least one in ten of the others is also checked by a run of its own.
 
 **What a label does not say.** `reachable` means that the vulnerable function runs in production. It does not
 mean that an attacker can exploit it.
+
+### How separate the two sides were
+
+One person maintains both vexproof and the dataset, and AI agent sessions did the work on each side. Until 30
+December this page said that the labelling sessions never see vexproof. That was not exact:
+
+- **vexproof's plugin was switched on while most held-out labels were written.** From 26 to 30 December 2026, when 27
+  of the 36 held-out projects got their labels, the labelling session and its second readers could see the names
+  of vexproof's tools and their short instructions. The sessions' records show no call to any of them.
+- **vexproof's development session wrote part of the harness** that records the runs, and the first workloads for shop
+  and justdjango came from this repository.
+- **The two sides exchanged messages about harness problems.** On 12 December one of them passed details of held-out
+  workloads to the development session, which should not have seen them.
+
+What this touches: the four wrong clears in the held-out result were found by runs, which recorded that the
+modules loaded, and not by labels. Of the 33 wrong "never loaded" claims, 22 were found by runs and 11 by labels.
+The figures are published as measured. For the next held-out set the plugin has to be off where labels are
+written, and the two sides should talk only in public pull requests.
 
 ## The two groups of projects
 
@@ -144,8 +163,9 @@ uv sync --locked --all-groups
 uv run vexproof bench ../py-reachability-bench --no-model --markdown bench.md
 ```
 
-The `checkout` line picks the dataset version these figures come from. The 36 projects of the held-out evaluation
-are to become tuning projects in later versions, and `vexproof bench` would then scan those too.
+The `checkout` line picks the dataset version these figures come from. In later versions, from
+[`v0.2.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.2.0) on, the 36 projects of the
+held-out evaluation are tuning projects too, and `vexproof bench` would scan all 42.
 
 The first run downloads packages, fix commits and the advisory snapshot. On 26 December 2026 it took 20
 minutes on a Mac laptop and used about 530 MB in `.vexproof-cache/`. Later runs reuse the saved scans and
@@ -213,7 +233,7 @@ The sealed workloads, observations and labels are public since 30 December 2026,
 [seal-1](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/seal-1).
 The archive's SHA-256 is the one published before the run, `38844833add1148d428ccdfd8b1f6f52b9d5658326ba170ee5ed209e9e3c82ae`,
 so anyone can check that no label changed after the result was known. These projects have now been seen, so they
-become tuning projects, and a later held-out figure needs new ones.
+are tuning projects now, and a later held-out figure needs new ones.
 
 ## How the tuning figure changed
 
