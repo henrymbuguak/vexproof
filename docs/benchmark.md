@@ -253,6 +253,7 @@ are tuning projects now, and a later held-out figure needs new ones.
 | 26 December | 35, 23 | 12.2% | Unchanged in `v0.5.0`. Eleven clears of build tools, which were not in the figure, are gone ([ADR 0027](adr/0027-build-and-ci-commands-are-use.md)) |
 | 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.1`, the version frozen for the held-out evaluation ([results](../eval/results/tuning-a2779b7.md)) |
 | 30 December | 35, 23 | 12.2% | Unchanged in `v0.6.0`, where commands that Python code runs count as use ([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)) and an installed web server counts as running ([results](../eval/results/tuning-be56dc6.md)) |
+| 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.2`, the version frozen for the evaluation on 25 new projects ([results](../eval/results/tuning-d96bb8c.md)) |
 
 The labels also showed a gap: 35 reachable advisories in packages installed beside the pinned requirements
 (certifi, idna, urllib3 and requests) had raised no alert. Since the change of 17 December, none is missed.
