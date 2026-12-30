@@ -51,7 +51,7 @@ benchmark was feasible, so they are reported apart.
 
 ## Results today
 
-The held-out result comes [further down](#held-out-results), and it is much worse. First, `v0.5.0` on the six tuning projects, 776 alerts:
+The held-out result comes [further down](#held-out-results), and it is much worse. First, `v0.6.0` on the six tuning projects, 776 alerts:
 
 | Measure | Result |
 | --- | --- |
@@ -65,8 +65,7 @@ The held-out result comes [further down](#held-out-results), and it is much wors
 | Advisories labelled reachable that raised no alert | 0 |
 | "Never loaded" claims on open alerts | 29 checked, in 13 groups, 0 wrong (bound 20.6%) |
 
-The full record is in [tuning-53425f4.md](../eval/results/tuning-53425f4.md). The last row came later, on
-`develop`, and the clears and verdicts are the same there.
+The full record is in [tuning-be56dc6.md](../eval/results/tuning-be56dc6.md).
 
 ### Held-out results
 
@@ -225,7 +224,7 @@ become tuning projects, and a later held-out figure needs new ones.
 | 17 December | 35, 23 | 12.2% | vexproof lists every installed package, not only the pinned ones ([ADR 0024](adr/0024-inventory-is-the-installed-set.md)). Clears on package versions that no run installed left the figure |
 | 26 December | 35, 23 | 12.2% | Unchanged in `v0.5.0`. Eleven clears of build tools, which were not in the figure, are gone ([ADR 0027](adr/0027-build-and-ci-commands-are-use.md)) |
 | 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.1`, the version frozen for the held-out evaluation ([results](../eval/results/tuning-a2779b7.md)) |
-| 30 December | 35, 23 | 12.2% | Unchanged after commands that Python code runs count as use ([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)) |
+| 30 December | 35, 23 | 12.2% | Unchanged in `v0.6.0`, where commands that Python code runs count as use ([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)) and an installed web server counts as running ([results](../eval/results/tuning-be56dc6.md)) |
 
 The labels also showed a gap: 35 reachable advisories in packages installed beside the pinned requirements
 (certifi, idna, urllib3 and requests) had raised no alert. Since the change of 17 December, none is missed.

@@ -5,10 +5,20 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
+## 0.6.0 - Fixes from the held-out evaluation
+
+The held-out evaluation measured `v1.0.0-rc.1` on projects it had never seen, and 4 of the 7 clears that could be
+checked were wrong ([results](docs/benchmark.md#held-out-results)). This release fixes the cause. It is numbered
+`0.6.0` because that result does not support a `1.0.0`: `v1.0.0` waits for a better one, on new projects. It is
+newer than `v1.0.0-rc.1` although its number is lower, and it holds everything listed there too.
+
+**Upgrade from any earlier version.** If you copied the GitHub Actions example, change `VEXPROOF_REF` to `v0.6.0`.
+On the tuning set every verdict is the same as before ([results](eval/results/tuning-be56dc6.md)).
+
 ### Fixed
 
 - **A clear could be wrong when your Python code runs the package as a command**, for example with
-  `subprocess.run("black .")`. Every release so far has this fault. The held-out evaluation of `v1.0.0-rc.1`
+  `subprocess.run("black .")`. Every earlier release has this fault. The held-out evaluation of `v1.0.0-rc.1`
   found it: 4 of the 7 clears that could be checked were wrong
   ([results](docs/benchmark.md#held-out-results)). vexproof now reads the programs that your code starts, and
   does not clear a package that may be one of them. If it cannot tell which program is started, it clears no
@@ -16,8 +26,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
   Shell scripts with no `.sh` ending, such as `bin/docker-entrypoint`, are now read too.
 
-  **Check the clears you have approved:** search your code for the package's name, or scan again after the next
-  release.
+  **Check the clears you have approved:** scan again with this version, or search your code for the package's
+  name.
 - An installed web server, such as gunicorn, daphne or uvicorn, now counts as running even when no file in the
   project starts it. Before, an open alert on it or on what it loads could say "never loaded by your code"
   (ADR 0023).
