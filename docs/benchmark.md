@@ -87,9 +87,14 @@ advisories labelled reachable raised no alert.
 **Why the four clears were wrong.** All are for `black` 21.4b1 in openapi-python-client. The project runs it from
 its own code, with `subprocess.run("black .", shell=True)`
 ([source](https://github.com/openapi-generators/openapi-python-client/blob/47a0e93bdb23985cedf069e0ba0d4900240aa4ca/openapi_python_client/__init__.py#L131)).
-vexproof read the imports, start commands, Dockerfiles and CI files, and none of them name `black`. It does not
+vexproof read the imports, start commands, Dockerfiles and CI files, and none of them name `black`. It did not
 read commands that Python code runs. This gap was noticed before the freeze, on 25 December, and was not
-listed in the documentation. It is not fixed yet. When it is, the figure above stays as it is.
+listed in the documentation.
+
+**Fixed since, and the figure above stays as it is.** vexproof now reads those commands
+([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)). The four projects that had clears were
+scanned again: 72 of 77 clears remain, the four wrong ones are gone, and none was added. That shows the cause is
+fixed. It is not a new held-out result, because the fix was written after seeing the old one.
 
 **What was not measured.** The rules also set a run with a model on 10 projects, for reachable verdicts and
 false alarms. The project's owner decided not to run it because of its cost, after the result above was
@@ -207,6 +212,7 @@ been seen, so they become tuning projects, and a later held-out figure needs new
 | 17 December | 35, 23 | 12.2% | vexproof lists every installed package, not only the pinned ones ([ADR 0024](adr/0024-inventory-is-the-installed-set.md)). Clears on package versions that no run installed left the figure |
 | 26 December | 35, 23 | 12.2% | Unchanged in `v0.5.0`. Eleven clears of build tools, which were not in the figure, are gone ([ADR 0027](adr/0027-build-and-ci-commands-are-use.md)) |
 | 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.1`, the version frozen for the held-out evaluation ([results](../eval/results/tuning-a2779b7.md)) |
+| 30 December | 35, 23 | 12.2% | Unchanged after commands that Python code runs count as use ([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)) |
 
 The labels also showed a gap: 35 reachable advisories in packages installed beside the pinned requirements
 (certifi, idna, urllib3 and requests) had raised no alert. Since the change of 17 December, none is missed.

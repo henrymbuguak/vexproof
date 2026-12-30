@@ -1,10 +1,10 @@
-"""Packages that a build or a CI job runs: `RUN pip install ...` in a Dockerfile, `run:` in a
-GitHub workflow (ADR 0027).
+"""Packages that run as programs: `RUN pip install ...` in a Dockerfile, `run:` in a GitHub
+workflow (ADR 0027), `subprocess.run("black .")` in the project's own code (ADR 0029).
 
 No import shows such a use, so "never imported by your code" says nothing about it: the package
-does run, on the machine that builds or tests the project. Its alert is not cleared. The closure
-of the running app is left alone, because a build tool is never loaded into it; what a deployed
-app is started with is `deploy.py`'s part.
+does run, on the machine that builds, tests or serves the project. Its alert is not cleared. The
+closure of the running app is left alone, because a tool started as a program is never loaded into
+it; what a deployed app is started with is `deploy.py`'s part.
 
 What runs is the package a command names, and what that package imports or declares that it needs:
 pipenv starts virtualenv as a program, which no import shows. Reading too much here
@@ -28,6 +28,7 @@ from vexproof.domain import Package
 from vexproof.sources.tree import SourceTree
 from vexproof.static.closure import ModuleIndex, expand
 from vexproof.static.deploy import deploy_files
+from vexproof.static.launches import Launches, project_launches
 from vexproof.static.project import MAX_FILE_BYTES, inside_file
 
 _CI = (
@@ -62,28 +63,67 @@ class RunInBuild:
 
     reason: str
     named: bool
+    # any installed tool may be the program, so a clear for test-only use does not stand either
+    any_tool: bool = False
 
 
 def run_in_build(root: Path, trees: Mapping[Package, SourceTree]) -> dict[Package, RunInBuild]:
-    """The installed packages that the project's build and CI commands run."""
+    """The installed packages that the project's build and CI commands, and its own code, run."""
     named: dict[Package, str] = {}
     for file, command in build_commands(root):
         for package, word in _named(command, trees):
             named.setdefault(package, f"`{word}` runs in {file}")
+    launches = project_launches(root)
+    for started, reason in _started_by_code(launches, trees):
+        named.setdefault(started, reason)
     found = {p: RunInBuild(reason, named=True) for p, reason in named.items()}
     index = ModuleIndex(trees)
     for tool in sorted(named, key=lambda p: (p.name, p.version)):
-        for package in _needs(tool, index, trees) - found.keys():
+        for package in _needs({tool}, index, trees) - found.keys():
             found[package] = RunInBuild(f"{tool.name} can use it, and {named[tool]}", named=False)
+    if launches.unknown:
+        shown = ", ".join(launches.unknown[:3])
+        reason = f"your code starts a program that vexproof cannot name ({shown})"
+        tools = {p for p, tree in trees.items() if tree.scripts}
+        for package in tools - named.keys():
+            found[package] = RunInBuild(
+                f"{reason}, and this package installs `{min(trees[package].scripts)}`",
+                named=False,
+                any_tool=True,
+            )
+        for package in _needs(tools, index, trees) - found.keys():
+            found[package] = RunInBuild(
+                f"{reason}, and an installed command can use this package", named=False
+            )
     return found
 
 
-def _needs(tool: Package, index: ModuleIndex, trees: Mapping[Package, SourceTree]) -> set[Package]:
+def _started_by_code(
+    launches: Launches, trees: Mapping[Package, SourceTree]
+) -> Iterator[tuple[Package, str]]:
+    """The packages that a string in the project's code names as a command."""
+    names = {n for t in trees.values() for n in (*t.scripts, *t.top_level)}
+    names |= {str(canonicalize_name(t.dist)) for t in trees.values()}
+    seen: set[str] = set()
+    for where, text in launches.texts:
+        words = {w.rsplit("/", 1)[-1] for w in _BREAKS_WORD.split(text)}
+        words |= {_VERSIONED.sub(r"\1", w) for w in words}
+        words |= {w.split(".")[0] for w in words} | {str(canonicalize_name(w)) for w in words if w}
+        if text in seen or not words & names:  # most strings name nothing: this keeps it fast
+            continue
+        seen.add(text)
+        for package, word in _named(text, trees):
+            yield package, f"your code may run `{word}` ({where})"
+
+
+def _needs(
+    tools: set[Package], index: ModuleIndex, trees: Mapping[Package, SourceTree]
+) -> set[Package]:
     by_name: dict[str, set[Package]] = {}
     for package in trees:
         by_name.setdefault(canonicalize_name(package.name), set()).add(package)
     seen: set[Package] = set()
-    more = {tool}
+    more = set(tools)
     while more - seen:
         seen = expand(seen | more, index, trees, set())
         names = {n for p in seen if p in trees for n in _declared(trees[p])}

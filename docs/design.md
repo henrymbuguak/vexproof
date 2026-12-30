@@ -496,7 +496,7 @@ With clears made independent of the pick, a wrong pick can no longer hide a risk
 Known gaps, none of which lets a model clear an alert:
 
 - The names of a project's modules reach the path review outside the tags that mark code, so a file name can carry an instruction.
-- Commands in Makefiles, `tox.ini`, Jenkinsfiles and pre-commit hooks, and what a CI action does inside, are not read. A package that only those run can still be cleared as never imported (ADR 0027), so a person has to know this when approving.
+- Commands in Makefiles, `tox.ini`, Jenkinsfiles, pre-commit hooks and shell scripts with no `.sh` ending, programs that an installed package starts from its own code (ADR 0029), and what a CI action does inside, are not read. A package that only those run can still be cleared as never imported (ADR 0027), so a person has to know this when approving.
 - What a coding agent tells its user about an alert is prose, and no code checks it.
 
 ## Evaluation plan
@@ -760,7 +760,8 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Settle the defaults: investigations off, and a cap in dollars in place of the token limit, which would have cut three of the six tuning projects short; and a path search that took 33 minutes on one of them now takes under 90 seconds, with the same verdicts
 - [x] Seal the held-out set (seal 1 in the dataset's `SEALED.md`: all 36 projects, each with labels) and freeze the code as `v1.0.0-rc.1`
 - [x] Run the held-out evaluation once and publish the numbers unchanged: 4 of 7 checked clears wrong, an upper bound of 86.5% per group (`eval/results/v1.0.0-rc.1/`). The run with a model on 10 projects was skipped because of its cost
-- [ ] Count a command that Python code runs as use of the package, which is the cause of the 4 wrong clears
+- [x] Count a command that Python code runs as use of the package, which is the cause of the 4 wrong clears (ADR 0029)
+- [ ] Find why "never loaded" claims on open alerts were wrong for 20 of 229, and 13 of 94 on the projects picked by hand
 - [x] Write the README, threat model and benchmark documentation, with the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream
