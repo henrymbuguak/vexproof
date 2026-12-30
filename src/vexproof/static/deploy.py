@@ -10,6 +10,9 @@ finds into closure seeds: a console script of an installed package seeds the mod
 `python -m module` seeds that module, and a bare command named like a package with no script
 metadata seeds the whole package.
 
+An installed web server counts as started even when no such file names it: a hosting dashboard, or
+an install guide, may hold the command (greaterwms names daphne only in its README).
+
 It only widens the closure, so a word that merely looks like a command can cost a clear but
 never cause a wrong one.
 """
@@ -31,6 +34,13 @@ from vexproof.static.project import MAX_FILE_BYTES, SKIP_DIRS, inside_file, is_t
 
 _COMPOSE = re.compile(r"^(docker-)?compose[\w.-]*\.ya?ml$", re.I)
 _SHELL_LINE = re.compile(rb"^#!.*\b(?:ba|da|a|z|k)?sh\b")
+# Packages that exist to serve an app. They are installed to be run, seldom to be imported.
+_WEB_SERVERS = frozenset(
+    {
+        "bjoern", "cheroot", "daphne", "granian", "gunicorn", "hypercorn", "meinheld", "mod-wsgi",
+        "pyuwsgi", "uvicorn", "uwsgi", "waitress",
+    }
+)  # fmt: skip
 _LINE_KEYS = {
     "dockerfile": re.compile(r"^\s*(?:CMD|ENTRYPOINT)\s+(.+)$", re.I),
     "compose": re.compile(r"^\s*(?:command|entrypoint)\s*:\s*(.+)$"),
@@ -128,7 +138,8 @@ Seed = tuple[str, str]  # module, why
 
 
 def deploy_seeds(root: Path, trees: Mapping[Package, SourceTree]) -> list[Seed]:
-    """Modules the project's start commands run, with the file that says so."""
+    """Modules the project's start commands run, with the file that says so, and the modules an
+    installed web server starts with."""
     scripts: dict[str, str] = {}
     whole: dict[str, list[str]] = {}
     for tree in trees.values():
@@ -148,11 +159,17 @@ def deploy_seeds(root: Path, trees: Mapping[Package, SourceTree]) -> list[Seed]:
                 seeds += [(top, reason) for top in whole[str(canonicalize_name(base))]]
             if base.startswith("python") and i + 2 < len(words) and words[i + 1] == "-m":
                 seeds.append((words[i + 2], reason))
+    known = {module for module, _ in seeds}
+    for tree in trees.values():
+        if str(canonicalize_name(tree.dist)) in _WEB_SERVERS:
+            reason = f"{tree.dist} is an installed web server, taken as running"
+            starts = set(tree.scripts.values()) or tree.top_level
+            seeds += [(module, reason) for module in starts - known]
     return sorted(set(seeds))
 
 
 def deploy_packages(root: Path, trees: Mapping[Package, SourceTree]) -> set[Package]:
-    """Installed packages whose modules a start command runs."""
+    """Installed packages whose modules a start command runs, and installed web servers."""
     seeded = {module.split(".")[0] for module, _ in deploy_seeds(root, trees)}
     return {p for p, tree in trees.items() if tree.top_level & seeded}
 

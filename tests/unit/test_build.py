@@ -173,6 +173,8 @@ def test_a_module_level_clear_is_refused_too(tmp_path: Path) -> None:
         assert out.verdict is None
         assert out.evidence is not None
         assert "Dockerfile" in out.evidence.notes[-1]
+        # a command may load it, so the note must not say that nothing does
+        assert out.evidence.notes[-1].startswith(f"not imported by your code: {module}")
     # code that imports click is judged by module, as before
     (root / "app/__init__.py").write_text("import click\n")
     reach = module_reachability(root, trees, {})

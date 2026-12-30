@@ -18,6 +18,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
   **Check the clears you have approved:** search your code for the package's name, or scan again after the next
   release.
+- An installed web server, such as gunicorn, daphne or uvicorn, now counts as running even when no file in the
+  project starts it. Before, an open alert on it or on what it loads could say "never loaded by your code"
+  (ADR 0023).
+- An open alert no longer says "never loaded by your code" about a package that a command may run. It says "not
+  imported by your code".
 
 ## 1.0.0-rc.1 - Phase 5: frozen for the held-out evaluation
 

@@ -42,5 +42,28 @@ reports the clear as contradicted.
   line and a config file in the repository, but also the `GUNICORN_CMD_ARGS` environment
   variable, which is outside it).
 - Commands outside the repository (a hosting dashboard, a platform default such as
-  PythonAnywhere's uWSGI) stay unseen. Servers that are not Python packages (uWSGI built from
+  PythonAnywhere's uWSGI) stay unseen, except as the last section says. Servers that are not Python packages (uWSGI built from
   source in a Dockerfile) have no pinned version to alert on in the first place.
+
+## An installed web server counts as started (added 2026-12-30)
+
+In the held-out evaluation, 33 "never loaded" claims on open alerts were wrong. 18 of them came from a web server
+that no file in the project starts. greaterwms installs daphne and names it only in its README and install guides,
+so 17 claims about twisted, autobahn, h2, hpack and pyasn1 were wrong. The other was gunicorn on readthedocs.
+
+- An installed package that exists to serve an app is now a seed, with or without a start command: bjoern, cheroot,
+  daphne, granian, gunicorn, hypercorn, meinheld, mod-wsgi, pyuwsgi, uvicorn, uwsgi and waitress. The chain says "an
+  installed web server, taken as running". Where a file does start it, the chain names that file.
+- READMEs are not read. Their commands are often examples, and the installed server already says enough.
+- A server that only a test tool brings in counts too. That can cost a clear, and never causes a wrong one.
+- 11 more of the 33 were virtualenv on readthedocs. vexproof had already refused the clear because a command may run
+  it (ADR 0027), but the note still said "never loaded by your code". For such a package the note now says "not
+  imported by your code". This corrects the wording only: the alerts were open before and are open now.
+
+Scanned again with this change and ADR 0029, 2 of the 33 claims remain: django-celery-results on defectdojo, which
+Celery loads through the setting `django-db`, and protobuf on photonix, whose cause is not known yet. The published
+held-out figures stay as they are.
+
+On the tuning set no verdict changes, and the 35 clears stand. 29 "never loaded" claims are left there in place of
+55. All 29 can be checked and none is wrong. The 22 that no run could check were about pip, pipenv and virtualenv,
+which a command may run.

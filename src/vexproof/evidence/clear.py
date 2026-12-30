@@ -22,6 +22,7 @@ from vexproof.static.modules import ModuleReach
 
 MODULE_NOT_LOADED = "module_not_loaded"
 NEVER_LOADED = "never loaded by your code"  # opens the note, whether or not the alert is cleared
+NOT_IMPORTED = "not imported by your code"  # all that is known of a package a command may run
 
 
 def relevant_modules(finding: Finding) -> set[str] | None:
@@ -56,7 +57,7 @@ def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
     shown = ", ".join(sorted(modules)[:4])
     ran = reach.built.get(finding.package)
     if ran is not None and (ran.named or ran.any_tool or not _used(finding, reach)):
-        note = f"{NEVER_LOADED}: {shown}; not cleared because {ran.reason}"
+        note = f"{NOT_IMPORTED}: {shown}; not cleared because {ran.reason}"
         return _with(finding, notes=(*evidence.notes, note))
     if reach.blockers:
         note = f"{NEVER_LOADED}: {shown}; not cleared because {reach.blockers[0]}"

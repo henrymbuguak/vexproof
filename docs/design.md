@@ -761,7 +761,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Seal the held-out set (seal 1 in the dataset's `SEALED.md`: all 36 projects, each with labels) and freeze the code as `v1.0.0-rc.1`
 - [x] Run the held-out evaluation once and publish the numbers unchanged: 4 of 7 checked clears wrong, an upper bound of 86.5% per group (`eval/results/v1.0.0-rc.1/`). The run with a model on 10 projects was skipped because of its cost
 - [x] Count a command that Python code runs as use of the package, which is the cause of the 4 wrong clears (ADR 0029)
-- [ ] Find why "never loaded" claims on open alerts were wrong for 20 of 229, and 13 of 94 on the projects picked by hand
+- [x] Find why "never loaded" claims on open alerts were wrong for 20 of 229, and 13 of 94 on the projects picked by hand: 31 of the 33 are corrected (ADR 0023)
 - [x] Write the README, threat model and benchmark documentation, with the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream
