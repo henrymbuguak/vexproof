@@ -467,6 +467,7 @@ def verdict_counts(findings: Sequence[Finding]) -> dict[str, int]:
         "path_certain": 0,
         "path_reviewed": 0,
         "open": 0,
+        "open_probably_not_loaded": 0,  # a part of `open`, not one more outcome
     }
     for finding in findings:
         checks = finding.evidence.checks_passed if finding.evidence else ()
@@ -476,6 +477,7 @@ def verdict_counts(findings: Sequence[Finding]) -> dict[str, int]:
             counts["path_reviewed" if PATH_REVIEWED in checks else "path_certain"] += 1
         else:
             counts["open"] += 1
+            counts["open_probably_not_loaded"] += finding.probably_not_loaded is not None
     return counts
 
 

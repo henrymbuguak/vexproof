@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from tests.report_fixtures import HOSTILE, PUBLIC, context, finding, mixed
+from tests.report_fixtures import HOSTILE, PUBLIC, UNLOADED, context, finding, mixed
 from vexproof.domain import Verdict
 from vexproof.report.html import render_html
 from vexproof.report.openvex import CONTEXT, openvex, problems
@@ -253,3 +253,15 @@ def test_a_rejected_clear_says_so() -> None:
     text = " ".join(" ".join(_parse(render_html(rejected)).text).split())
     assert "Rejected by a person (d1)" in text
     assert "1 not yet approved by a person" in text  # the other clear
+
+
+def test_probably_not_loaded_is_never_exported_as_not_affected() -> None:
+    item = finding("GHSA-later", notes=(UNLOADED,))
+    # not even with an approval on record for it
+    [statement] = openvex(context(item, approvals={item.id: "d1"}))["statements"]
+    assert statement["status"] == "under_investigation"
+    assert statement["status_notes"].startswith("probably not loaded: ")
+    html = render_html(context(item))
+    assert "do not treat them as safe" in html
+    assert "Nothing else is open." in html
+    assert "Probably not loaded" not in render_html(context(*mixed()))

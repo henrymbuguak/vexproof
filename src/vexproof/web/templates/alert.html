@@ -5,7 +5,7 @@
 {% block title %}{{ f.advisory.id }} in {{ f.package.name }} | vexproof{% endblock %}
 {% block main %}
 <div class="wrap">
-  <p class="back"><a href="/scans/{{ job_id }}#{{ 'fix-first' if item.tier.value in ['fix now', 'fix soon'] else ('cleared' if item.tier.value == 'not affected' else 'review') }}">Back to {{ view.name }}</a></p>
+  <p class="back"><a href="/scans/{{ job_id }}#{{ 'fix-first' if item.tier.value in ['fix now', 'fix soon'] else ('cleared' if item.tier.value == 'not affected' else ('unloaded' if item.tier.value == 'probably not loaded' else 'review')) }}">Back to {{ view.name }}</a></p>
 
   <header class="alert-head">
     <p class="alert-pkg-line"><span class="badge badge-{{ tier_class[item.tier] }}">{{ item.tier.value | capitalize }}</span> {{ f.package.name }} {{ f.package.version }}</p>

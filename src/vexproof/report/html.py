@@ -28,6 +28,7 @@ TIER_CLASS = {
     Tier.FIX_NOW: "now",
     Tier.FIX_SOON: "soon",
     Tier.REVIEW: "review",
+    Tier.PROBABLY_NOT_LOADED: "later",
     Tier.NOT_AFFECTED: "clear",
 }
 MAX_NOTE = 600
@@ -64,6 +65,7 @@ td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 white-space:nowrap}
 .now{color:var(--now);background:var(--now-bg)}.soon{color:var(--soon);background:var(--soon-bg)}
 .review{color:var(--review);background:var(--review-bg)}
+.later{color:var(--review);box-shadow:inset 0 0 0 1px var(--review)}
 .clear{color:var(--clear);background:var(--clear-bg)}
 ul.reasons{margin:4px 0 0;padding-left:18px;color:var(--muted);font-size:13px}
 details{margin-top:6px}summary{cursor:pointer;color:var(--muted);font-size:13px}
@@ -100,7 +102,21 @@ def render_html(context: ReportContext) -> str:
             "Needs review",
             "No verified evidence either way. Known-exploited and severe alerts first.",
             by_tier[Tier.REVIEW],
-            "Nothing left open.",
+            "Nothing else is open." if by_tier[Tier.PROBABLY_NOT_LOADED] else "Nothing left open.",
+        ),
+        *(
+            [
+                _section(
+                    "Probably not loaded",
+                    "Still open: the scan found nothing in your code that loads the vulnerable "
+                    "module, but could not rule it out. Look at these after the alerts above, and "
+                    "do not treat them as safe.",
+                    by_tier[Tier.PROBABLY_NOT_LOADED],
+                    "",
+                )
+            ]
+            if by_tier[Tier.PROBABLY_NOT_LOADED]
+            else []
         ),
         _section(
             "Not affected",

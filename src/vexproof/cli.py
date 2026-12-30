@@ -95,6 +95,7 @@ TIER_STYLE = {
     Tier.FIX_NOW: "bold red",
     Tier.FIX_SOON: "yellow",
     Tier.REVIEW: "blue",
+    Tier.PROBABLY_NOT_LOADED: "cyan",
     Tier.NOT_AFFECTED: "green",
 }
 
@@ -196,6 +197,7 @@ def _render_funnel(findings: tuple[Finding, ...]) -> None:
 
 def _render_verdicts(findings: tuple[Finding, ...]) -> None:
     counts = verdict_counts(findings)
+    unloaded = counts["open_probably_not_loaded"]
     table = Table(title="Where each alert stands", show_header=False)
     table.add_column("Outcome")
     table.add_column("How it was decided")
@@ -209,7 +211,8 @@ def _render_verdicts(findings: tuple[Finding, ...]) -> None:
             "call path from your code, uncertain hops reviewed by the model",
             counts["path_reviewed"],
         ),
-        ("open", "needs review: no verified evidence either way", counts["open"]),
+        ("open", "needs review: no verified evidence either way", counts["open"] - unloaded),
+        ("open", "probably not loaded by your code, but not proven", unloaded),
     ]
     for outcome, how, count in rows:
         table.add_row(outcome, how, str(count))

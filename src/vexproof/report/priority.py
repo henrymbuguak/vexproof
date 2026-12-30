@@ -6,6 +6,8 @@ Rules, in order:
   -> fix now;
 - reachable otherwise -> fix soon;
 - open (no verified evidence either way) -> review, known-exploited first;
+- open, but the scan found nothing that loads the vulnerable module -> probably not loaded, after
+  the other open alerts (ADR 0030). A known-exploited one stays in review: the claim is unproven;
 - cleared with evidence -> not affected.
 Within a tier, alerts are ordered by a 0-100 score: severity (up to 50), EPSS (up to 30) and
 KEV (20). The profile changes tiers and wording, never a verdict.
@@ -33,6 +35,7 @@ class Tier(StrEnum):
     FIX_NOW = "fix now"
     FIX_SOON = "fix soon"
     REVIEW = "review"
+    PROBABLY_NOT_LOADED = "probably not loaded"
     NOT_AFFECTED = "not affected"
 
 
@@ -138,7 +141,9 @@ def _rank_one(finding: Finding, profile: ServiceProfile | None) -> Ranked:
     signals = _signal_reasons(finding)
     if how is Outcome.OPEN:
         reasons = (*_open_reasons(finding), *signals)
-        return Ranked(finding, Tier.REVIEW, score(finding), how, reasons, "; ".join(reasons[:2]))
+        later = finding.probably_not_loaded is not None and not finding.signals.in_kev
+        tier = Tier.PROBABLY_NOT_LOADED if later else Tier.REVIEW
+        return Ranked(finding, tier, score(finding), how, reasons, "; ".join(reasons[:2]))
     urgent = _urgent(finding, profile)
     tier = Tier.FIX_NOW if urgent else Tier.FIX_SOON
     reasons = (_path_reason(finding), *urgent, *signals, *_fix_reason(finding))
@@ -224,6 +229,11 @@ def _open_reasons(finding: Finding) -> list[str]:
     reasons: list[str] = []
     if finding.signals.in_kev:
         reasons.append("known exploited in the wild (CISA KEV): review first")
+    if (modules := finding.probably_not_loaded) is not None:
+        reasons.append(
+            f"probably not loaded: the scan found nothing that loads {modules}, but could not "
+            "rule it out"
+        )
     if evidence is None:
         reasons.append("not analysed (scan ran without analysis)")
     elif evidence.level is Level.L1_SYMBOL and evidence.vulnerable_symbols:

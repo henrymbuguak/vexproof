@@ -1,6 +1,8 @@
 """Domain models shared by every pipeline stage. This package imports nothing else from vexproof."""
 
 from vexproof.domain.models import (
+    NEVER_LOADED,
+    NOT_CLEARED,
     PICK_FAILED,
     PICK_SKIPPED,
     TRACE_SKIPPED,
@@ -19,6 +21,8 @@ from vexproof.domain.models import (
 )
 
 __all__ = [
+    "NEVER_LOADED",
+    "NOT_CLEARED",
     "PICK_FAILED",
     "PICK_SKIPPED",
     "TRACE_SKIPPED",

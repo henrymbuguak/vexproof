@@ -57,7 +57,9 @@ def test_report_command_ranks_plans_and_exports(tmp_path: Path) -> None:
     assert "What to fix first, and why" in text
     assert "shop/views.py:11 -> IcoFile.frame (6 hops, all certain)" in text
     assert "... and 1 more (--top 3 to list them all)" in text
-    assert "Priority: fix soon 1, review 2, not affected 1" in text.replace("fix now 0, ", "")
+    assert "Priority: fix soon 1, review 2, probably not loaded 0, not affected 1" in text.replace(
+        "fix now 0, ", ""
+    )
     assert "Upgrade plan" in text
     assert "(OpenVEX: 1 affected, 3 under_investigation)" in text
     assert "1 of those under_investigation are clears nobody has decided on this evidence" in text
@@ -107,7 +109,9 @@ def test_scan_table_shows_priority_short_names_and_disputes() -> None:
     assert text.index("GHSA-r") < text.index("GHSA-p")  # reachable first
     assert "IcoFile.frame <- shop/admin.py:20" in text
     assert "picked Image.convert (+1); disputed by GHSA-rev" in text
-    assert "Priority: fix now 0, fix soon 1, review 2, not affected 0" in text
+    assert (
+        "Priority: fix now 0, fix soon 1, review 2, probably not loaded 0, not affected 0" in text
+    )
     assert cli._note(finding("GHSA-n", notes=("a note",))) == "a note"
     assert cli._note(finding("GHSA-e", disputed_by="GHSA-x").model_copy(
         update={"evidence": None})) == "disputed by GHSA-x"  # fmt: skip

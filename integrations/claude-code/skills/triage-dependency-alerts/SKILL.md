@@ -40,6 +40,7 @@ package versions or from memory.
 | --- | --- | --- |
 | `affected` | A verified call path reaches the vulnerable code; cite its files and lines | |
 | `under_investigation` | Open: nothing is proven either way | "safe", "not reachable", "low risk" |
+| `under_investigation`, with priority `probably not loaded` | Open: the scan found nothing that loads the vulnerable module, but that is not proven. Look at it after the other open alerts | "safe", "not reachable", "low risk", "not affected" |
 | `not_affected` | vexproof found the vulnerable code never loads; a person has to approve it | "resolved", "approved", "can be ignored" |
 
 A scan without a model can clear alerts but cannot prove any reachable. Say so when no alert is
@@ -52,7 +53,7 @@ A scan without a model can clear alerts but cannot prove any reachable. Say so w
   user decides in their own terminal, from the vexproof folder, with
   `uv run vexproof approve <draft id>` or `uv run vexproof reject <draft id>`, or on the web
   app's Reviews page.
-- **Still open**: how many, and which matter most.
+- **Still open**: how many, which matter most, and how many are probably not loaded.
 - **Spent**: what the investigations cost, if there were any.
 
 ## Limits

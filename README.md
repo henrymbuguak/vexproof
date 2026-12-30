@@ -190,7 +190,9 @@ flowchart TB
      Claude judges whether each uncertain step is plausible, and the verifier re-checks every
      step against the code.
    - **Open** when neither applies. vexproof lists open alerts with a reason and never drops
-     them silently.
+     them silently. Some are marked **probably not loaded**: the scan found nothing that loads the
+     vulnerable module, but could not rule it out. That is a hint about what to look at last. It is not a
+     clear, and it can be wrong ([ADR 0030](docs/adr/0030-what-v1-has-to-show.md)).
 5. **Decide what to fix first.** vexproof ranks alerts by evidence, exploit signals and your
    service profile, works out the smallest upgrade for each package, and exports OpenVEX and a
    self-contained HTML report.
@@ -208,8 +210,8 @@ flowchart TB
 
 ## What a team gets
 
-- **A short list instead of a long one:** *fix now*, *fix soon*, *review* and *not affected*,
-  each with the reason.
+- **A short list instead of a long one:** *fix now*, *fix soon*, *review*, *probably not
+  loaded* and *not affected*, each with the reason.
 - **An upgrade plan:** for the shop, Pillow ≥ 13.0.0 and Django ≥ 4.2.26 close every reachable
   alert.
 - **OpenVEX** that other tools can consume: `not_affected` with the evidence for approved clears,
@@ -465,6 +467,7 @@ Evidence decides *whether* an alert matters; exploit signals and your service pr
 | **fix now** | Reachable, and listed in CISA KEV, or EPSS ≥ 10%, or critical severity, or high severity in an internet-facing service whose criticality is not low |
 | **fix soon** | Reachable otherwise |
 | **review** | Open; known-exploited first, then by severity and EPSS |
+| **probably not loaded** | Open, but the scan found nothing that loads the vulnerable module. Look at these after the other open alerts. Known-exploited ones stay in *review* |
 | **not affected** | Cleared with evidence |
 
 The service profile (see [examples/service_profile.yaml](examples/service_profile.yaml)) only

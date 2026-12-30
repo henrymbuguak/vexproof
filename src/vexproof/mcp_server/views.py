@@ -119,6 +119,7 @@ def summary(scan: Scan) -> dict[str, Any]:
         "verdicts": {
             v: verdicts.count(v) for v in ("affected", "not_affected", "under_investigation")
         },
+        "probably_not_loaded": sum(f.probably_not_loaded is not None for f in scan.findings),
         "clears": {
             "approved_by_a_person": reviews.count("approved"),
             "not_approved": len(reviews) - reviews.count("approved"),
@@ -234,6 +235,10 @@ def reachable(finding: Finding) -> dict[str, Any]:
 
 
 OPEN_CLAIM = "nothing is proven either way: do not treat this alert as safe"
+UNLOADED_CLAIM = (
+    "the scan found nothing that loads the vulnerable module, but could not rule it out: "
+    "do not treat this alert as safe"
+)
 
 
 def explanation(scan: Scan, item: Ranked) -> dict[str, Any]:
@@ -258,7 +263,7 @@ def explanation(scan: Scan, item: Ranked) -> dict[str, Any]:
             shown["claim"] = "this record does not hold the facts to support its clear; scan again"
     else:
         shown |= {
-            "claim": OPEN_CLAIM,
+            "claim": UNLOADED_CLAIM if f.probably_not_loaded is not None else OPEN_CLAIM,
             "why_open": _several(item.reasons),
             "fix_commits": _several(ev.fix_commits) if ev else [],
         }

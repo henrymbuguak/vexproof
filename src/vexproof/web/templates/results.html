@@ -2,6 +2,7 @@
 {% set active = 'demo' if job_id == 'demo' else '' %}
 {% set urgent = view.tier(tiers.FIX_NOW, tiers.FIX_SOON) %}
 {% set opened = view.tier(tiers.REVIEW) %}
+{% set unloaded = view.tier(tiers.PROBABLY_NOT_LOADED) %}
 {% set cleared = view.tier(tiers.NOT_AFFECTED) %}
 {% block title %}{{ view.name }}: {{ view.outcomes.reachable }} reachable of {{ view.outcomes.total }} alerts | vexproof{% endblock %}
 {% block main %}
@@ -32,6 +33,7 @@
       <li><a href="#fix-first">Fix first <span class="count">{{ urgent | length }}</span></a></li>
       <li><a href="#upgrades">Upgrade plan <span class="count">{{ view.plans | length }}</span></a></li>
       <li><a href="#review">Needs review <span class="count">{{ opened | length }}</span></a></li>
+      {% if unloaded %}<li><a href="#unloaded">Probably not loaded <span class="count">{{ unloaded | length }}</span></a></li>{% endif %}
       <li><a href="#cleared">Not affected <span class="count">{{ cleared | length }}</span></a></li>
       {% if view.evaluation %}<li><a href="/scans/{{ job_id }}/evaluation">How this was checked</a></li>{% endif %}
     </ul>
@@ -86,9 +88,23 @@
     </details>
     {% endif %}
     {% else %}
-    <p class="empty">Nothing is open: every alert was settled with evidence.</p>
+    <p class="empty">{% if unloaded %}Every open alert is listed as probably not loaded, below.{% else %}Nothing is open: every alert was settled with evidence.{% endif %}</p>
     {% endif %}
   </section>
+
+  {% if unloaded %}
+  <section class="block" id="unloaded" aria-labelledby="unloaded-title">
+    <h2 id="unloaded-title">Probably not loaded</h2>
+    <p class="section-lead">Still open. The scan found nothing in your code that loads the vulnerable module, but it could not rule it out. Look at these after the alerts above, and don’t treat them as safe: this claim can be wrong.</p>
+    <ul class="alert-list">{% for item in unloaded[:shown_open] %}{% include "_alert_row.html" %}{% endfor %}</ul>
+    {% if unloaded | length > shown_open %}
+    <details class="more">
+      <summary>Show the other {{ unloaded | length - shown_open }} alerts that are probably not loaded</summary>
+      <ul class="alert-list">{% for item in unloaded[shown_open:] %}{% include "_alert_row.html" %}{% endfor %}</ul>
+    </details>
+    {% endif %}
+  </section>
+  {% endif %}
 
   <section class="block" id="cleared" aria-labelledby="cleared-title">
     <h2 id="cleared-title">Not affected</h2>

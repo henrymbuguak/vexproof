@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tests.report_fixtures import CHAIN, finding, mixed
+from tests.report_fixtures import CHAIN, UNLOADED, finding, mixed
 from vexproof.domain import Verdict
 from vexproof.jobs import Job
 from vexproof.report.priority import rank
@@ -77,3 +77,7 @@ def test_verdict_sentences() -> None:
     assert verdict_sentence(items["GHSA-kev"]).startswith("Reachable")
     assert verdict_sentence(items["GHSA-gone"]).startswith("Not affected")
     assert verdict_sentence(items["GHSA-open"]).startswith("Open")
+    [later] = rank([finding("GHSA-later", notes=(UNLOADED,))])
+    assert verdict_sentence(later) == (
+        "Open: probably not loaded by your code, but that is not proven."
+    )
