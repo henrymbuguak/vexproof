@@ -36,6 +36,16 @@ setting in another file, or a user.
   (4 of 7 wrong, an upper bound of 86.5% per group) stays as it is. A better one needs projects that vexproof
   has never seen.
 - A sentence in a string that holds a tool's name can cost a clear. It never causes a wrong one.
-- Not read: programs that an installed package starts from its own code, shell scripts with no `.sh` ending
-  (fastapi-realworld runs `black` from `scripts/format`), and launches through a wrapper library that is not
-  in the list above.
+- Not read: programs that an installed package starts from its own code, and launches through a wrapper library
+  that is not in the list above.
+
+## Shell scripts with no `.sh` ending (added 2026-12-30)
+
+Shell scripts were found only by their `.sh` ending. fastapi-realworld runs `black` from `scripts/format`, and
+redash starts its server from `bin/docker-entrypoint`. A file with no ending whose first line names a shell
+(`#!/bin/sh`, `#!/usr/bin/env bash`) is now read exactly as an `.sh` file is: what it runs joins the closure
+(ADR 0023), and in a CI folder it counts as a CI command (ADR 0027).
+
+On the tuning set no verdict changes. The four `black` clears of fastapi-realworld, which no run had checked, are
+gone, so 68 of the 77 clears above remain. On redash, both gunicorn alerts now say that production code loads
+the package; one of them had wrongly said "never loaded". The published held-out figure still stays as it is.
