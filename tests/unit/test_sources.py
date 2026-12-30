@@ -286,6 +286,18 @@ def test_store_keeps_a_package_another_process_stored_first(tmp_path: Path, http
     assert (tree.root / "in-use").is_file()  # not deleted under the process reading it
 
 
+def test_an_unread_package_still_says_what_it_requires(tmp_path: Path, http: JsonHttp) -> None:
+    lines = ["Protobuf>=3.9.2", 'h5py; python_version >= "3"', 'boto3; extra == "s3"', "not valid!"]
+    with respx.mock as router, httpx.Client() as client:
+        for version, info in (("1.0", {"requires_dist": lines}), ("2.0", {"requires_dist": None})):
+            router.get(f"{PYPI}/pypi/huge/{version}/json").respond(json={"info": info})
+        router.get(f"{PYPI}/pypi/gone/1.0/json").respond(404)
+        store = SourceStore(tmp_path / "cache", PyPIClient(http, client, PYPI, 10))
+        assert store.requires(Package(name="huge", version="1.0")) == {"protobuf", "h5py"}
+        assert store.requires(Package(name="huge", version="2.0")) == frozenset()
+        assert store.requires(Package(name="gone", version="1.0")) == frozenset()
+
+
 def test_store_rejects_digest_mismatch_and_oversize(tmp_path: Path, http: JsonHttp) -> None:
     data = make_wheel(tmp_path / "w.whl", "examplelib", "1.0", {"examplelib/__init__.py": ""})
     with respx.mock as router, httpx.Client() as client:

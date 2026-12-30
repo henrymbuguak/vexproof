@@ -24,6 +24,11 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Fixed
 
+- Modules that load without an import that names them ([ADR 0031](docs/adr/0031-modules-loaded-without-an-import.md)):
+  project files such as `settings.dist.py`, test code that production code imports, what an unreadable package
+  requires, entry-point plugins, dotted names in start commands, third-party Django database backends, and computed
+  names that are partly literal. On the 42 used projects the scans missed 439 loaded modules and now miss 123. No
+  verdict changes. This is not a held-out result.
 - The README and the benchmark guide said that the sessions that write the benchmark's labels never see vexproof.
   That was not exact, and they now say [how separate the two sides
   were](docs/benchmark.md#how-separate-the-two-sides-were). A first version of that account counted one message with

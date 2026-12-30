@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import hashlib
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 import stamina
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
 
 from vexproof.domain import Package
 from vexproof.errors import VexproofError
@@ -40,6 +42,19 @@ def _for_python3(filename: str) -> bool:
 def _pure(filename: str) -> bool:
     tags = _wheel_tags(filename)
     return tags is not None and tags[1:] == ("none", "any")
+
+
+def required_names(lines: Iterable[object]) -> frozenset[str]:
+    """Names in `Requires-Dist` lines, leaving out those that only an extra asks for."""
+    names: set[str] = set()
+    for line in lines:
+        try:
+            wanted = Requirement(str(line))
+        except InvalidRequirement:
+            continue
+        if wanted.marker is None or "extra" not in str(wanted.marker):
+            names.add(str(canonicalize_name(wanted.name)))
+    return frozenset(names)
 
 
 class SourceError(VexproofError):
@@ -95,12 +110,22 @@ class PyPIClient:
         self._base = base_url.rstrip("/")
         self._max = max_bytes
 
-    def artifact(self, package: Package) -> Artifact:
+    def _release(self, package: Package) -> object:
         url = f"{self._base}/pypi/{package.name}/{package.version}/json"
         try:
-            data = self._http.request("GET", url, ttl_s=30 * DAY)
+            return self._http.request("GET", url, ttl_s=30 * DAY)
         except VexproofError as exc:
             raise SourceError(f"{package.name} {package.version} not found on PyPI: {exc}") from exc
+
+    def requires(self, package: Package) -> frozenset[str]:
+        """The distributions this version declares, extras left out (they are opted into)."""
+        data = self._release(package)
+        info = data.get("info") if isinstance(data, dict) else None
+        lines = info.get("requires_dist") if isinstance(info, dict) else None
+        return required_names(lines if isinstance(lines, list) else ())
+
+    def artifact(self, package: Package) -> Artifact:
+        data = self._release(package)
         files = data.get("urls") if isinstance(data, dict) else None
         artifact = choose_artifact(files) if isinstance(files, list) else None
         if artifact is None:

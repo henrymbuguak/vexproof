@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -65,6 +67,12 @@ def unread_note(files: list[str]) -> str:
     )
 
 
+# Copies of settings that a deploy puts in place under their real name (`local_settings.py.example`,
+# tubesync's `local_settings.py.container`), and templates of other files, which are not code here.
+_COPIED = re.compile(r"\.py\.\w+$")
+_TEMPLATES = (".mako", ".jinja", ".jinja2", ".j2", ".pyc", ".orig", ".rej", ".bak")
+
+
 def python_files(root: Path) -> list[PurePosixPath]:
     found: list[PurePosixPath] = []
     for current, dirs, files in os.walk(root):
@@ -75,7 +83,7 @@ def python_files(root: Path) -> list[PurePosixPath]:
         found += [
             PurePosixPath(here.relative_to(root).as_posix(), f)
             for f in sorted(files)
-            if f.endswith(".py")
+            if f.endswith(".py") or (_COPIED.search(f) and not f.endswith(_TEMPLATES))
         ]
     return [PurePosixPath(*p.parts) for p in found]
 
@@ -95,6 +103,50 @@ def import_path(rel: PurePosixPath) -> PurePosixPath:
     return PurePosixPath(*rel.parts[1:]) if rel.parts[0] == "src" and len(rel.parts) > 1 else rel
 
 
+def project_module(rel: PurePosixPath) -> str | None:
+    """The module name of a project file; a file no import can spell gets one from its file name.
+
+    `deploy-worker.py` runs as a script and `settings.dist.py` through django-split-settings'
+    `include()`, so each is project code too (`deploy_worker`, `settings_dist`).
+    """
+    path = import_path(rel)
+    if _plain(path) and (name := module_name(str(path))):
+        return name
+    parts = [*path.parts[:-1], path.name.removesuffix(".py")]
+    return ".".join(re.sub(r"\W", "_", part) for part in parts) or None
+
+
+def project_names(files: Iterable[PurePosixPath]) -> dict[PurePosixPath, tuple[str, bool]]:
+    """Each file's module name, and whether an import can load it under that name.
+
+    `configuration.example.py` stands in for a `configuration` module that the repository does
+    not have, because a deploy copies it there (netbox). Where both files exist, the longer name
+    is a file of its own: DefectDojo's `settings.dist.py` must not hide behind `settings.py`.
+    """
+    found: dict[PurePosixPath, tuple[str, bool]] = {}
+    rest: list[PurePosixPath] = []
+    for rel in files:
+        path = import_path(rel)
+        name = module_name(str(path)) if _plain(path) else None
+        if name:
+            found[rel] = (name, True)
+        else:
+            rest.append(rel)
+    taken = {name for name, _ in found.values()}
+    for rel in rest:
+        real = module_name(str(import_path(rel)))
+        if real and real not in taken:
+            taken.add(real)
+            found[rel] = (real, rel.name.endswith(".py"))
+        elif own := project_module(rel):
+            found[rel] = (own, False)
+    return found
+
+
+def _plain(path: PurePosixPath) -> bool:
+    return path.name.endswith(".py") and "." not in path.name.removesuffix(".py")
+
+
 def scan_project(root: Path) -> ProjectScan:
     scan = ProjectScan()
     for rel in python_files(root):
@@ -107,7 +159,7 @@ def scan_project(root: Path) -> ProjectScan:
             continue
         import_rel = import_path(rel)
         module = module_name(str(import_rel))
-        if module:
+        if module and rel.name.endswith(".py"):  # a copy (`redis.py.example`) hides no package
             scan.local_modules.add(module.split(".")[0])
         result = scan_source(
             path.read_text(encoding="utf-8", errors="replace"),

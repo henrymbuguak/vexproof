@@ -35,9 +35,12 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from packaging.utils import canonicalize_name
+
 from vexproof.domain import Package
-from vexproof.sources.tree import SourceTree, module_name, write_whole
+from vexproof.sources.tree import SourceTree, plugin_modules, write_whole
 from vexproof.static.build import RunInBuild, run_in_build
+from vexproof.static.closure import STDLIB
 from vexproof.static.deploy import deploy_seeds
 from vexproof.static.frameworks import (
     COVERED_DYNAMIC_IMPORTS,
@@ -49,9 +52,10 @@ from vexproof.static.imports import ComputedImport, ModuleImports, scan_source
 from vexproof.static.project import (
     MAX_FILE_BYTES,
     SKIP_DIRS,
-    import_path,
     inside_file,
     is_test_path,
+    project_module,
+    project_names,
     python_files,
     unread_note,
 )
@@ -74,7 +78,11 @@ class ModuleReach:
     reached: dict[str, str] = field(default_factory=dict)  # module -> why it is reached
     via: dict[str, str] = field(default_factory=dict)  # module -> the module that reached it
     project_modules: set[str] = field(default_factory=set)
+    # project files that no import can name (`settings.dist.py`): loaded, but not call-path starts
+    project_files: set[str] = field(default_factory=set)
     blockers: list[str] = field(default_factory=list)  # reasons no module may be cleared
+    # entry-point group -> (module, distribution) of each installed plugin in it
+    plugins: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     # packages a build or CI command runs (ADR 0027): kept out of the closure, never cleared
     built: dict[Package, RunInBuild] = field(default_factory=dict)
 
@@ -151,15 +159,17 @@ def _load(
             scans[module] = scan
     computed: list[str] = []
     unread: list[str] = []
-    for prel in python_files(project_root):
-        if is_test_path(prel):
+    for prel, (given, importable) in project_names(python_files(project_root)).items():
+        test = is_test_path(prel)
+        name = given
+        if test and (name in reach.modules or name.split(".")[0] in STDLIB):
             continue
-        name = module_name(str(import_path(prel)))
-        if not name:
-            continue
+        if not importable and name in reach.modules:  # `redis.py.example` hides no package
+            name = project_module(prel) or name
         path = project_root.joinpath(*prel.parts)
         if not inside_file(path, project_root):
-            unread.append(str(prel))
+            if not test:
+                unread.append(str(prel))
             continue
         scan = scan_source(
             path.read_text(encoding="utf-8", errors="replace"),
@@ -167,8 +177,10 @@ def _load(
             is_package=prel.name == "__init__.py",
         )
         reach.modules[name] = ModuleSource(name, path, PROJECT, str(prel))  # project wins
-        reach.project_modules.add(name)
         scans[name] = scan
+        if test:  # known, but only reached if production code imports it
+            continue
+        (reach.project_modules if importable else reach.project_files).add(name)
         computed += [f"{prel}:{line}" for line in scan.dynamic_computed]
     if unread:
         reach.blockers.append(unread_note(unread))
@@ -217,7 +229,7 @@ def _close(
         return None
 
     if seeds is None:
-        for module in sorted(reach.project_modules):
+        for module in sorted(reach.project_modules | reach.project_files):
             add(module, "project code")
     else:
         for name, reason in seeds:
@@ -228,7 +240,7 @@ def _close(
             scan = scans[module]
             for name in sorted(scan.imports | scan.dynamic_literals):
                 add(resolve(name), f"imported by {module}", module)
-            in_project = module in reach.project_modules
+            in_project = reach.modules[module].owner == PROJECT
             for name in sorted(scan.string_refs):
                 if "." not in name and not in_project:
                     # A bare word in library code ("py" as a Pygments language, "json" as a
@@ -238,10 +250,35 @@ def _close(
                     # literal import or a computed one, recorded separately.
                     continue
                 add(resolve(name), f"named in a string in {module}", module)
-        paths = {m: s.path for m, s in reach.modules.items()}
-        for rule in RULES:
-            for hit in list(rule(paths, dict(reach.reached))):
-                add(hit.module, hit.reason)
+            for match in _matching(reach, scan, module):
+                add(match, f"matches a name that {module} builds", module)
+        for name, reason in _by_rule(reach, scans):
+            add(resolve(name), reason)
+
+
+def _by_rule(reach: ModuleReach, scans: Mapping[str, ModuleImports]) -> list[tuple[str, str]]:
+    """What frameworks load by name, and the plugins of every entry-point group the code names."""
+    paths = {m: s.path for m, s in reach.modules.items()}
+    hits = [(h.module, h.reason) for rule in RULES for h in rule(paths, dict(reach.reached))]
+    for group, targets in reach.plugins.items():
+        if any(group in scans[m].string_refs for m in reach.reached):
+            hits += [(t, f"a plugin of {dist}, found through {group}") for t, dist in targets]
+    return hits
+
+
+def _matching(reach: ModuleReach, scan: ModuleImports, module: str) -> list[str]:
+    """Modules of the same distribution whose names fit a partly literal computed import, such as
+    `__import__(__name__, fromlist=[locale])` in parsedatetime's `pdt_locales`. A library whose
+    computed imports were reviewed has an exact rule instead (Pillow loads `_plugins` only)."""
+    patterns = [c for c in scan.computed if c.kind == "pattern" and "." in c.prefix]
+    owner = reach.modules[module].owner
+    if not patterns or owner in COVERED_DYNAMIC_IMPORTS or covered_module(module):
+        return []
+    return sorted(
+        m
+        for m, source in reach.modules.items()
+        if source.owner == owner and any(c.matches(m) for c in patterns)
+    )
 
 
 def module_reachability(
@@ -249,10 +286,11 @@ def module_reachability(
     trees: Mapping[Package, SourceTree],
     failures: Mapping[Package, str],
     blockers: Sequence[str] = (),
+    needs: Mapping[Package, Iterable[str]] | None = None,
 ) -> ModuleReach:
     """`blockers`: reasons from outside the closure that no clear can rest on it (an incomplete
-    inventory, ADR 0024)."""
-    reach = ModuleReach()
+    inventory, ADR 0024). `needs`: what each unread package in `failures` says it requires."""
+    reach = ModuleReach(plugins=plugin_modules(trees.values()))
     reach.blockers.extend(blockers)
     reach.built = run_in_build(project_root, trees)
     scans, computed_in_project = _load(project_root, trees, reach)
@@ -268,7 +306,18 @@ def module_reachability(
     _close(reach, scans)
     _close(reach, scans, config_seeds(project_root))  # strict: configuration files only widen it
     _close(reach, scans, deploy_seeds(project_root, trees))  # the server it is started with
+    _close(reach, scans, _needed(reach, needs or {}))
     _discovered(reach, scans, discovering)
+    computed_in_project += [
+        f"{reach.modules[m].rel}:{line}"
+        for m in sorted(reach.reached)
+        if reach.modules[m].owner == PROJECT
+        and m not in reach.project_modules | reach.project_files
+        for line in scans[m].dynamic_computed
+    ]
+    for m in [m for m, source in reach.modules.items() if source.owner == PROJECT]:
+        if m not in reach.reached:
+            del reach.modules[m]  # test code that nothing in production loads
 
     paths = {m: s.path for m, s in reach.modules.items()}
     uncovered = sorted(
@@ -295,6 +344,22 @@ def module_reachability(
         names = ", ".join(sorted(p.name for p in failures)[:5])
         reach.blockers.append(f"could not read the source of {names}, so its imports are unknown")
     return reach
+
+
+def _needed(reach: ModuleReach, needs: Mapping[Package, Iterable[str]]) -> list[Seed]:
+    """Every module of the packages that an unread package requires: nothing shows which it loads.
+
+    TensorFlow is too large to download, and importing it loads tensorboard, h5py and protobuf
+    modules that no other package names (found on photonix).
+    """
+    by_name = {
+        str(canonicalize_name(name)): package.name for package, ns in needs.items() for name in ns
+    }
+    return [
+        (m, f"{by_name[name]}, whose source could not be read, requires {source.owner}")
+        for m, source in sorted(reach.modules.items())
+        if (name := str(canonicalize_name(source.owner))) in by_name
+    ]
 
 
 def _discovered(

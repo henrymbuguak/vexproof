@@ -208,6 +208,12 @@ def _is_package(modules: Modules, name: str) -> bool:
     return path is not None and path.name == "__init__.py"
 
 
+def _is_db_backend(modules: Modules, name: str) -> bool:
+    """A package Django can use as an ENGINE: `<name>.base` defines a `DatabaseWrapper`."""
+    base = modules.get(f"{name}.base")
+    return base is not None and "class DatabaseWrapper" in (_source(base) or "")
+
+
 def django_rules(modules: Modules, reached: Reached) -> Iterable[RuleHit]:  # noqa: PLR0912
     if "django" not in reached:
         return
@@ -222,7 +228,9 @@ def django_rules(modules: Modules, reached: Reached) -> Iterable[RuleHit]:  # no
             for sub in _APP_PACKAGES:
                 for module in _submodules(modules, f"{name}.{sub}"):
                     yield RuleHit(module, reason)
-        if any(name.startswith(parent + ".") for parent in _DB_BACKEND_PARENTS):
+        if any(name.startswith(p + ".") for p in _DB_BACKEND_PARENTS) or _is_db_backend(
+            modules, name
+        ):
             for module in _submodules(modules, name):
                 yield RuleHit(module, f"Django loads the database backend {name} by name")
     for module in _submodules(modules, "django.templatetags"):
