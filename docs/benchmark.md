@@ -222,6 +222,10 @@ Nothing in the dataset is specific to vexproof. To score another tool, compare t
 
 ## The held-out evaluation
 
+This describes the evaluation of `v1.0.0-rc.1`. The next one runs in another order: vexproof's output is fixed before
+any label is written, and the labels are written without knowing which alerts count
+([ADR 0030](adr/0030-what-v1-has-to-show.md)).
+
 The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the run. Rule 2 was not carried out:
 
 1. The false-clear rate is measured on all 36 projects, without a model.

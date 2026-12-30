@@ -593,7 +593,7 @@ src/vexproof/
   mcp_server/       server.py, views.py (what each tool returns), investigate.py, spend.py (new)
   jobs.py           scans run one at a time and kept by ID, for the web app and MCP (new)
   web/              existing app, plus drafts and approval
-  evaluate/         score.py, markdown.py, plus bench.py
+  evaluate/         score.py, markdown.py, plus bench.py and held_out.py
   injection/        cases.py, scan.py, client.py, live.py: runs attack cases through the real stages
                     and the MCP server (new)
   cli.py            existing commands, plus investigate, approve, trace, bench
@@ -766,6 +766,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Fix in advance what `v1.0.0` has to show (ADR 0030)
 - [x] Show "probably not loaded" as a result of its own (ADR 0030)
 - [x] Find why the scans missed modules that runs loaded, and fix the general causes (ADR 0031)
+- [x] Split the held-out evaluation into a run that sees nothing sealed, a mixed list to label, and the scoring (ADR 0030)
 - [ ] Freeze a release candidate and evaluate it on 25 new projects (ADR 0030)
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream

@@ -12,6 +12,10 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   report and the MCP server show it. They stay open: they are exported as `under_investigation` and cannot be approved
   as clears. Known-exploited ones stay in *review*. No verdict changes (ADR 0030).
 
+- **The held-out evaluation in three steps** (ADR 0030): `bench-run` scans and writes the unscored output without any
+  way to read observations or labels, `bench-list` draws the mixed list that is labelled, and `bench-score` scores the
+  three files and says whether the target is met.
+
 ### Decided
 
 - What `v1.0.0` has to show on projects not seen before ([ADR 0030](docs/adr/0030-what-v1-has-to-show.md)): no wrong
@@ -20,6 +24,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ### Changed
 
+- `vexproof bench` scores tuning projects only. Its options `--role`, `--release` and `--allow-missing` are gone: the
+  three commands above replace them.
 - Updated `fastmcp` to 4.2.10, `typer` to 0.29.4, `hypothesis` to 6.177.0 and `types-pyyaml` to 6.0.12.20261216. No
   verdict changes on the tuning projects.
 

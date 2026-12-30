@@ -57,6 +57,44 @@ them open. Runs could check 263 of these, in 94 groups. ADR 0028 already measure
 8. **Everything else in ADR 0028 stays,** and so do the dataset's rules for keeping the two sides apart
    (`HELD-OUT.md`).
 
+## Commands
+
+*(Added on 2026-12-30, before the search for new projects ran.)* Three commands carry out point 6. The release
+evaluation session runs them from a clean checkout of the release candidate's tag. `DATASET` is the public benchmark at
+the commit that the first seal names, `PIN` is the file there that pins the OSV snapshot, and `SEALED` is the sealed
+repository at the commit of the second seal.
+
+**1. Run,** after the workloads and observations are sealed. The command has no option for observations or labels, and
+shows no result. It prints the output's SHA-256, which is published:
+
+```bash
+uv run vexproof bench-run DATASET --release --osv-snapshot PIN --output out.json
+```
+
+If the machine or the network fails, `--after out.json --reason "..." --output out-2.json` keeps the projects that
+finished, and scans the rest. A project that failed is scanned again only if `--retry NAME` says so. The first
+attempt's hash and the reason stay in the output.
+
+**2. List.** This draws the list that Curation labels, and prints the hashes of the list and of the key, which are
+published. Curation never gets the key or the output:
+
+```bash
+uv run vexproof bench-list out.json --list list.csv --key key.json
+```
+
+**3. Score,** after the labels are sealed. This refuses files that do not belong together, a project without
+observations, and a listed alert without a confirmed label:
+
+```bash
+uv run vexproof bench-score out.json --list list.csv --key key.json \
+  --observations SEALED/observations --labels SEALED/labels --markdown held-out.md --json held-out.json
+```
+
+- **What is on the list:** every clear, every "never loaded" claim, and as many other alerts from the projects that have
+  one of those. Clears and claims that no run can check are listed too.
+- **How it is drawn:** by the SHA-256 of a random seed and each alert. The seed is in the key, so anyone can draw the
+  same list again once the key is published.
+
 ## Consequences
 
 - `v1.0.0` promises less than was planned: an order in which to look at alerts, and a few strict clears. It does not

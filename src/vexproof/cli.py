@@ -5,7 +5,9 @@ from __future__ import annotations
 import functools
 import getpass
 import json
+import logging
 import os
+import secrets
 import sys
 import unicodedata
 from collections import Counter
@@ -14,7 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, NoReturn
+from typing import Annotated, Any, NoReturn
 
 import typer
 from rich.console import Console
@@ -27,9 +29,10 @@ from vexproof.config import Settings
 from vexproof.domain import Finding, Level, ServiceProfile, Verdict
 from vexproof.domain.profile import load_service_profile
 from vexproof.errors import ApprovalError, IngestError, VexproofError
-from vexproof.evaluate import bench
+from vexproof.evaluate import bench, held_out
 from vexproof.evaluate.markdown import render_markdown, summary_rows
 from vexproof.evaluate.score import Observation, evaluate, load_observation, load_record
+from vexproof.gitcmd import GitError, run_git
 from vexproof.injection import Case, Result, World, run_cases
 from vexproof.injection import live as injection_live
 from vexproof.injection import load as load_injection
@@ -1050,7 +1053,6 @@ def eval_command(
 @app.command("bench")
 def bench_command(
     dataset: Annotated[Path, typer.Argument(help="A py-reachability-bench checkout")],
-    role: Annotated[str, typer.Option(help="tuning or held-out")] = "tuning",
     observations: Annotated[
         Path | None,
         typer.Option(
@@ -1090,9 +1092,6 @@ def bench_command(
             " (default: VEXPROOF_TRACE_INVESTIGATE, off)",
         ),
     ] = None,
-    release: Annotated[
-        bool, typer.Option(help="Allow a held-out run: the release evaluation only (HELD-OUT.md)")
-    ] = False,
     osv_snapshot: Annotated[
         Path | None,
         typer.Option(help="OSV snapshot pin file (default: DATASET/labels/osv-snapshot.yaml)"),
@@ -1101,47 +1100,32 @@ def bench_command(
         Path | None,
         typer.Option(help="Folder of <project>.yaml advisory labels (default: DATASET/labels)"),
     ] = None,
-    allow_missing: Annotated[
-        list[str] | None,
-        typer.Option(
-            help="With --release: run although this project lacks observations or labels"
-            " (repeatable)"
-        ),
-    ] = None,
     live_osv: Annotated[
         bool, typer.Option(help="Use today's OSV API instead of a snapshot (not reproducible)")
     ] = False,
     markdown: Annotated[Path | None, typer.Option(help="Write the report here")] = None,
     json_out: Annotated[Path | None, typer.Option("--json", help="Write the results here")] = None,
 ) -> None:
-    """Scan the dataset's projects and score every clear against the harness's observations.
+    """Scan the dataset's tuning projects and score every clear against the harness's observations.
 
     Advisories come from the dataset's pinned OSV snapshot, so a result can be reproduced later.
     Where the dataset has advisory labels for a project, every clear and alert is read against
-    them too.
+    them too. Held-out projects are scored once, for a release, in separate steps: bench-run,
+    bench-list and bench-score.
     """
-    if role not in {"tuning", "held-out"}:
-        raise typer.BadParameter("role is tuning or held-out")
-    if role == "held-out" and not release:
-        console.print(
-            "[red]error:[/red] held-out projects are scored once, for a release, and the result"
-            " is published unchanged (the dataset's HELD-OUT.md); pass --release for that run"
-        )
-        raise typer.Exit(code=2)
     settings = _bench_settings(investigate, max_usd)
     pin_file = None if live_osv else osv_snapshot or dataset / "labels" / "osv-snapshot.yaml"
-    if pin_file and not pin_file.is_file():
-        console.print(
-            f"[red]error:[/red] no OSV snapshot pin at {escape(str(pin_file))}; pass"
-            " --osv-snapshot PIN, or --live-osv for today's advisories (not reproducible)"
-        )
-        raise typer.Exit(code=2)
     try:
+        if pin_file and not pin_file.is_file():
+            raise IngestError(
+                f"no OSV snapshot pin at {pin_file}; pass --osv-snapshot PIN, or --live-osv for"
+                " today's advisories (not reproducible)"
+            )
         advisories = _BenchAdvisories(pin_file, settings.cache_dir)
         folder = observations or dataset / "observations"
         if not folder.is_dir():
             raise IngestError(f"no observation folder at {folder}")
-        projects, scope = bench.in_scope(bench.load_projects(dataset, role), sample)
+        projects, scope = bench.in_scope(bench.load_projects(dataset, "tuning"), sample)
         # all of the dataset is read first: a mistake in it stops the run before anything is spent
         checks = [
             _BenchCheck(
@@ -1153,10 +1137,6 @@ def bench_command(
             for project in projects
             if not only or project.name in only
         ]
-        if role == "held-out":
-            bench.require_material(
-                [(c.project, c.runs, c.labels) for c in checks], allow_missing or ()
-            )
         if rescan or not all(check.saved.is_file() for check in checks):
             advisories.snapshot()
     except ValueError as exc:
@@ -1166,8 +1146,10 @@ def bench_command(
         raise typer.Exit(code=2) from exc
     spending = Spending(scans / "spending.jsonl", max_usd) if max_usd is not None else None
     plan = _BenchPlan(advisories, model=model, rescan=rescan, spending=spending, scope=scope)
-    result = _bench_score(settings, role, checks, plan)
+    result = _bench_score(settings, checks, plan)
     _render_bench(result)
+    verdict = "[green]sound[/green]" if result.sound else "[red]UNSOUND[/red]"
+    console.print(f"verdict: {verdict}")
     if markdown:
         markdown.write_text(bench.render_markdown(result), encoding="utf-8")
         console.print(f"wrote {escape(str(markdown))}")
@@ -1212,7 +1194,6 @@ class _BenchPlan:
 
 def _bench_score(
     settings: Settings,
-    role: str,
     checks: list[_BenchCheck],
     plan: _BenchPlan,
 ) -> bench.BenchResult:
@@ -1235,7 +1216,7 @@ def _bench_score(
             f"spent ${plan.spending.spent_usd:.2f} of ${plan.spending.max_usd:.2f}, every run with"
             " this --scans folder counted"
         )
-    return bench.score(role, results, plan.advisories.label, failed, plan.scope)
+    return bench.score("tuning", results, plan.advisories.label, failed, plan.scope)
 
 
 class _BenchAdvisories:
@@ -1345,8 +1326,12 @@ def _render_bench(result: bench.BenchResult) -> None:
         )
         console.print(
             f"labels ({len(result.labelled)} projects): {agree} of {cleared} clears labelled"
-            f" not-reachable, {len(result.labelled_reachable)} labelled reachable;"
-            f" {len(result.missed_reachable)} reachable advisories no alert raised"
+            f" not-reachable, {len(result.labelled_reachable)} labelled reachable; "
+            + (
+                f"only the {result.listed} alerts on the list have labels"
+                if result.listed
+                else f"{len(result.missed_reachable)} reachable advisories no alert raised"
+            )
         )
         alarms = [f for _, f in result.false_alarms]
         misses = [f for _, f in result.open_reachable]
@@ -1390,8 +1375,6 @@ def _render_bench(result: bench.BenchResult) -> None:
             f"[red]{len(result.failed)} projects failed[/red] and are in no figure above:"
             f" {escape(', '.join(f.project.name for f in result.failed))}"
         )
-    verdict = "[green]sound[/green]" if result.sound else "[red]UNSOUND[/red]"
-    console.print(f"verdict: {verdict}")
 
 
 def _bench_bounds(result: bench.BenchResult, what: str) -> str:
@@ -1401,6 +1384,244 @@ def _bench_bounds(result: bench.BenchResult, what: str) -> str:
         f"approximate 95% upper bound per group {100 * result.group_bound:.1f}%, per clear"
         f" {100 * result.clear_bound:.1f}% ({what})"
     )
+
+
+@app.command("bench-run")
+def bench_run_command(
+    dataset: Annotated[Path, typer.Argument(help="A py-reachability-bench checkout")],
+    output: Annotated[Path, typer.Option(help="Write the complete, unscored output here")],
+    role: Annotated[str, typer.Option(help="held-out, or tuning for a rehearsal")] = "held-out",
+    release: Annotated[
+        bool, typer.Option(help="Allow a held-out run: the release evaluation only (HELD-OUT.md)")
+    ] = False,
+    osv_snapshot: Annotated[
+        Path | None,
+        typer.Option(help="OSV snapshot pin file (default: DATASET/labels/osv-snapshot.yaml)"),
+    ] = None,
+    after: Annotated[
+        Path | None,
+        typer.Option(help="Second attempt: keep what this interrupted output finished"),
+    ] = None,
+    reason: Annotated[
+        str, typer.Option(help="With --after: what went wrong with the machine or the network")
+    ] = "",
+    retry: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="With --after: scan this failed project again (repeatable). Only after a machine"
+            " or network failure: a fault in vexproof stands"
+        ),
+    ] = None,
+) -> None:
+    """Step 1 of a held-out evaluation: scan, score nothing, and print the output's SHA-256.
+
+    Reads the pins and the OSV snapshot. It has no option for observations or labels and reads
+    none, never asks a model, and shows no result. Publish the hash before anyone labels (ADR 0030).
+    """
+    # the scan's own log lines count its clears and never-loaded claims, so only warnings are shown
+    configure_logging(level=logging.WARNING)
+    if role not in {"tuning", "held-out"}:
+        raise typer.BadParameter("role is tuning or held-out")
+    if after and not reason.strip():
+        raise typer.BadParameter("--after needs --reason: it is published with the result")
+    if retry and not after:
+        raise typer.BadParameter("--retry needs --after")
+    try:
+        if role == "held-out" and not release:
+            raise IngestError(
+                "held-out projects are scored once, for a release, and the result is published"
+                " unchanged (the dataset's HELD-OUT.md); pass --release for that run"
+            )
+        _refuse_existing(output)
+        tool = _tool()
+        if role == "held-out" and (tool["commit"] is None or tool["changed"]):
+            raise IngestError(
+                "a held-out run needs a git checkout of vexproof without local changes, so that"
+                " its commit says exactly what ran"
+            )
+        settings = Settings()
+        pin_file = osv_snapshot or dataset / "labels" / "osv-snapshot.yaml"
+        if not pin_file.is_file():
+            raise IngestError(f"no OSV snapshot pin at {pin_file}; pass --osv-snapshot PIN")
+        advisories = _BenchAdvisories(pin_file, settings.cache_dir)
+        projects = bench.load_projects(dataset, role)
+        if not projects:
+            raise IngestError(f"the dataset has no {role} projects")
+        header = {
+            "tool": tool,
+            "role": role,
+            "advisories": advisories.label,
+            "osv": advisories.pin and advisories.pin.sha256,
+            "started": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
+        document = held_out.new_output(header, projects)
+        if after:
+            first = after.read_bytes()
+            held_out.second_attempt(first, document, retry or (), reason.strip())
+            console.print(f"first attempt, SHA-256 {held_out.sha256(first)}: publish it too")
+        advisories.snapshot()
+    except (VexproofError, OSError) as exc:
+        console.print(f"[red]error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=2) from exc
+    failed = _bench_run(settings, projects, document, output, advisories)
+    console.print(f"wrote {escape(str(output))}\nSHA-256 {held_out.sha256(output.read_bytes())}")
+    if failed:
+        console.print(f"[red]failed[/red], and named in the output: {escape(', '.join(failed))}")
+        raise typer.Exit(code=2)
+
+
+def _bench_run(
+    settings: Settings,
+    projects: Sequence[bench.BenchProject],
+    document: dict[str, Any],
+    output: Path,
+    advisories: _BenchAdvisories,
+) -> list[str]:
+    """Scan every project without a result. The output is written after each one, so that a run
+    that breaks leaves what it had."""
+    _write_whole(output, held_out.to_bytes(document))
+    for project, row in zip(projects, document["projects"], strict=True):
+        if row["scan"] is not None or row["error"]:
+            continue
+        console.print(f"scanning {escape(project.name)} at {project.commit[:12]}")
+        try:
+            outcome = run_scan(
+                settings,
+                ScanRequest(
+                    target=project.repo,
+                    commit=project.commit,
+                    model=False,
+                    osv=advisories.snapshot(),
+                ),
+            )
+            row["scan"] = payload(outcome.result, outcome.usage)
+        except Exception as exc:  # one project's crash must not lose the others
+            row["error"] = f"{type(exc).__name__}: {' '.join(str(exc).split())}"
+        _write_whole(output, held_out.to_bytes(document))
+    document["finished"] = True
+    document["ended"] = datetime.now(UTC).isoformat(timespec="seconds")
+    _write_whole(output, held_out.to_bytes(document))
+    return [row["name"] for row in document["projects"] if row["error"]]
+
+
+def _tool() -> dict[str, object]:
+    """Which vexproof this is. The commit is None if it does not run from its own checkout."""
+    package = Path(__file__).resolve().parent
+    commit, changed = None, False
+    try:
+        top = Path(run_git(["rev-parse", "--show-toplevel"], cwd=package))
+        if top.resolve() / "src" / "vexproof" == package:
+            commit = run_git(["rev-parse", "HEAD"], cwd=package)
+            changed = bool(run_git(["status", "--porcelain"], cwd=top))
+    except GitError:
+        pass
+    return {"name": "vexproof", "version": __version__, "commit": commit, "changed": changed}
+
+
+def _refuse_existing(*paths: Path) -> None:
+    for path in paths:
+        if path.exists():
+            raise IngestError(f"{path} exists, and a result is never overwritten")
+
+
+def _write_whole(path: Path, data: bytes) -> None:
+    """Replace the file in one step, so that an interruption never leaves half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f"{path.name}.part")
+    partial.write_bytes(data)
+    partial.replace(path)
+
+
+@app.command("bench-list")
+def bench_list_command(
+    output: Annotated[Path, typer.Argument(help="The output of bench-run")],
+    listed: Annotated[Path, typer.Option("--list", help="Write the list to label here (CSV)")],
+    key: Annotated[Path, typer.Option(help="Write the key here; Curation must not see it")],
+) -> None:
+    """Step 2 of a held-out evaluation: draw the mixed list that Curation labels.
+
+    It holds every clear and "never loaded" claim and as many other alerts of the same projects,
+    in random order, and does not say which is which. Publish both hashes before labelling starts.
+    """
+    try:
+        _refuse_existing(listed, key)
+        data = output.read_bytes()
+        seed = secrets.token_hex(16)
+        drawn = held_out.draw(held_out.load_output(data), seed)
+        if not drawn.listed:
+            raise IngestError("the run made no clear and no never-loaded claim: nothing to label")
+        _write_whole(listed, held_out.list_bytes(drawn))
+        _write_whole(key, held_out.key_bytes(drawn, seed, data))
+    except (VexproofError, OSError) as exc:
+        console.print(f"[red]error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=2) from exc
+    console.print(f"output {held_out.sha256(data)}")
+    console.print(f"list   {held_out.sha256(listed.read_bytes())}  {escape(str(listed))}")
+    console.print(f"key    {held_out.sha256(key.read_bytes())}  {escape(str(key))}")
+    console.print("Publish the hashes. Curation gets the list only, in the sealed repository.")
+    if drawn.short:
+        console.print(
+            "[yellow]There were fewer other alerts than scored ones, so all of them are on the"
+            " list.[/yellow] Say so with the result, and not to Curation before."
+        )
+
+
+@app.command("bench-score")
+def bench_score_command(
+    output: Annotated[Path, typer.Argument(help="The output of bench-run")],
+    listed: Annotated[Path, typer.Option("--list", help="The list that was labelled")],
+    key: Annotated[Path, typer.Option(help="The key that bench-list wrote")],
+    observations: Annotated[
+        Path, typer.Option(help="The sealed folder of <project>/{sweep,workload}.json")
+    ],
+    labels: Annotated[Path, typer.Option(help="The sealed folder of <project>.yaml labels")],
+    allow_missing: Annotated[
+        list[str] | None,
+        typer.Option(help="Score although this project lacks observations (repeatable)"),
+    ] = None,
+    markdown: Annotated[Path | None, typer.Option(help="Write the report here")] = None,
+    json_out: Annotated[Path | None, typer.Option("--json", help="Write the results here")] = None,
+) -> None:
+    """Step 3 of a held-out evaluation: score the output against the sealed runs and labels.
+
+    Scans nothing. Exits with 0 if the target of ADR 0030 is met, 1 if it is not, and 2 if
+    nothing could be scored or a project failed.
+    """
+    try:
+        _refuse_existing(*(p for p in (markdown, json_out) if p))
+        data = output.read_bytes()
+        drawn = held_out.checked_draw(data, listed.read_bytes(), key.read_bytes())
+        document = held_out.load_output(data)
+        names = [p["name"] for p in document["projects"]]
+        result = held_out.score_output(
+            document,
+            drawn,
+            {name: bench.load_runs(observations / name) for name in names},
+            {name: bench.load_labels(labels / f"{name}.yaml") for name in names},
+            allow_missing or (),
+        )
+    except (VexproofError, OSError) as exc:
+        console.print(f"[red]error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=2) from exc
+    _render_bench(result)
+    target = held_out.target(result)
+    console.print(target.text)
+    if markdown:
+        report = bench.render_markdown(result) + f"\n## Target\n\n{target.text}\n"
+        markdown.write_text(report, encoding="utf-8")
+        console.print(f"wrote {escape(str(markdown))}")
+    if json_out:
+        results = {
+            **bench.to_json(result),
+            "output_sha256": held_out.sha256(data),
+            "target": {"met": target.met, "text": target.text},
+        }
+        json_out.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+        console.print(f"wrote {escape(str(json_out))}")
+    if result.failed:
+        raise typer.Exit(code=2)
+    if not target.met:
+        raise typer.Exit(code=1)
 
 
 @app.command("serve")
