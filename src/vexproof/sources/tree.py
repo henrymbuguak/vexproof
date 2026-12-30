@@ -6,6 +6,7 @@ import configparser
 import json
 import re
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -17,6 +18,15 @@ from vexproof.sources.archive import Extracted
 MANIFEST = "vexproof-tree-v5.json"  # v5: console scripts; v4: never from a Python 2 wheel
 # Entry-point groups that only create executables; any other group can load code as a plugin.
 SCRIPT_GROUPS = frozenset({"console_scripts", "gui_scripts"})
+# Groups that only a test run, a linter or a package build looks up. Those are not the app running,
+# so their plugins stay out of its closure, as test code does.
+_TOOL_GROUPS = frozenset(
+    {
+        "pytest11", "flake8.extension", "flake8.report", "distutils.commands",
+        "distutils.setup_keywords", "egg_info.writers", "setuptools.finalize_distribution_options",
+        "setuptools.installation",
+    }
+)  # fmt: skip
 _SKIP_TOP = frozenset({"tests", "test", "testing", "docs", "doc", "examples", "benchmarks"})
 _SKIP_FILES = frozenset({"setup.py", "conftest.py"})
 # Folders sdists keep code in without being packages themselves (setup.py's package_dir).
@@ -146,6 +156,32 @@ def _scripts(text: str | None) -> dict[str, str]:
             module = target.split(":", 1)[0].split("[", 1)[0].strip()
             if module:
                 found[name.strip()] = module
+    return found
+
+
+def plugin_modules(trees: Iterable[SourceTree]) -> dict[str, list[tuple[str, str]]]:
+    """Entry-point group -> the (module, distribution) of every installed plugin in it.
+
+    Celery finds the `django-db` result backend this way, and Flask its extra commands: no code
+    names the module, only the group. Read from the stored metadata, so cached trees still serve.
+    """
+    found: dict[str, list[tuple[str, str]]] = {}
+    for tree in trees:
+        if not tree.plugin_groups:
+            continue
+        for path in sorted(tree.root.glob("*.dist-info/entry_points.txt")):
+            parser = configparser.ConfigParser(
+                interpolation=None, strict=False, delimiters=("=",), allow_no_value=True
+            )
+            try:
+                parser.read_string(path.read_text(encoding="utf-8", errors="replace"))
+            except configparser.Error:
+                continue
+            for group in sorted(set(parser.sections()) - SCRIPT_GROUPS - _TOOL_GROUPS):
+                for _, target in parser.items(group):
+                    module = (target or "").split(":", 1)[0].split("[", 1)[0].strip()
+                    if module:
+                        found.setdefault(group, []).append((module, tree.dist))
     return found
 
 

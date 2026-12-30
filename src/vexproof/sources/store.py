@@ -54,6 +54,13 @@ class SourceStore:
             log.info("source_ready", package=key, kind=artifact.kind, modules=len(tree.modules))
             return SourceTree.load(root)
 
+    def requires(self, package: Package) -> frozenset[str]:
+        """What a package that could not be read says it needs; empty if PyPI does not say."""
+        try:
+            return self._pypi.requires(package)
+        except SourceError:
+            return frozenset()
+
     def get_many(
         self, packages: Sequence[Package], workers: int = 8
     ) -> tuple[dict[Package, SourceTree], dict[Package, str]]:

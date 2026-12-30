@@ -33,6 +33,7 @@ from vexproof.sources.tree import SourceTree
 from vexproof.static.project import MAX_FILE_BYTES, SKIP_DIRS, inside_file, is_test_path
 
 _COMPOSE = re.compile(r"^(docker-)?compose[\w.-]*\.ya?ml$", re.I)
+_DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 _SHELL_LINE = re.compile(rb"^#!.*\b(?:ba|da|a|z|k)?sh\b")
 # Packages that exist to serve an app. They are installed to be run, seldom to be imported.
 _WEB_SERVERS = frozenset(
@@ -157,6 +158,9 @@ def deploy_seeds(root: Path, trees: Mapping[Package, SourceTree]) -> list[Seed]:
                 seeds.append((scripts[base], reason))
             elif str(canonicalize_name(base)) in whole and _identifier(base):
                 seeds += [(top, reason) for top in whole[str(canonicalize_name(base))]]
+            option = word.rsplit("=", 1)[-1].split(":", 1)[0]
+            if _DOTTED.fullmatch(option) and _names_code(option, trees):
+                seeds.append((option, reason))
             if base.startswith("python") and i + 2 < len(words) and words[i + 1] == "-m":
                 seeds.append((words[i + 2], reason))
     known = {module for module, _ in seeds}
@@ -166,6 +170,25 @@ def deploy_seeds(root: Path, trees: Mapping[Package, SourceTree]) -> list[Seed]:
             starts = set(tree.scripts.values()) or tree.top_level
             seeds += [(module, reason) for module in starts - known]
     return sorted(set(seeds))
+
+
+def _names_code(word: str, trees: Mapping[Package, SourceTree]) -> bool:
+    """Whether a dotted word is a module of an installed package, or a name written in one.
+
+    `redbeat.RedBeatScheduler` in `celery beat -S` is; `coverage.xml` and `manage.py` are files.
+    """
+    parts = word.split(".")
+    for end in range(len(parts), 0, -1):
+        module = ".".join(parts[:end])
+        for tree in trees.values():
+            if module in tree.modules:
+                rest = parts[end] if end < len(parts) else None
+                return rest is None or bool(
+                    re.search(
+                        rf"\b(?:class|def|import|as)\s[^\n]*\b{rest}\b", tree.source(module) or ""
+                    )
+                )
+    return False
 
 
 def deploy_packages(root: Path, trees: Mapping[Package, SourceTree]) -> set[Package]:

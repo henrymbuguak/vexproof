@@ -764,7 +764,9 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Find why "never loaded" claims on open alerts were wrong for 20 of 229, and 13 of 94 on the projects picked by hand: 31 of the 33 are corrected (ADR 0023)
 - [x] Write the README, threat model and benchmark documentation, with the held-out results (`docs/benchmark.md`); the hackathon version's results moved to `docs/hackathon.md`
 - [x] Fix in advance what `v1.0.0` has to show (ADR 0030)
-- [ ] Show "probably not loaded" as a result of its own, then freeze a release candidate and evaluate it on 25 new projects (ADR 0030)
+- [x] Show "probably not loaded" as a result of its own (ADR 0030)
+- [x] Find why the scans missed modules that runs loaded, and fix the general causes (ADR 0031)
+- [ ] Freeze a release candidate and evaluate it on 25 new projects (ADR 0030)
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream
 

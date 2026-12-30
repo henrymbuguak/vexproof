@@ -343,7 +343,8 @@ def module_closure(
     blockers: Sequence[str] = (),
 ) -> ModuleReach:
     trees, failures = analyzers.store.get_many(packages, workers=analyzers.workers)
-    return module_reachability(repo, trees, failures, blockers)
+    needs = {package: analyzers.store.requires(package) for package in failures}
+    return module_reachability(repo, trees, failures, blockers, needs)
 
 
 def prove(

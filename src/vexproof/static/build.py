@@ -21,10 +21,10 @@ from email.parser import Parser
 from pathlib import Path, PurePosixPath
 
 import yaml
-from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from vexproof.domain import Package
+from vexproof.sources.pypi import required_names
 from vexproof.sources.tree import SourceTree
 from vexproof.static.closure import ModuleIndex, expand
 from vexproof.static.deploy import deploy_files, is_shell_script
@@ -139,13 +139,7 @@ def _declared(tree: SourceTree) -> set[str]:
             headers = Parser().parsestr(
                 path.read_text(encoding="utf-8", errors="replace"), headersonly=True
             )
-            for line in headers.get_all("Requires-Dist") or ():
-                try:
-                    wanted = Requirement(line)
-                except InvalidRequirement:
-                    continue
-                if wanted.marker is None or "extra" not in str(wanted.marker):
-                    names.add(canonicalize_name(wanted.name))
+            names |= required_names(headers.get_all("Requires-Dist") or ())
     return names
 
 
