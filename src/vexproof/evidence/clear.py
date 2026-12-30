@@ -55,7 +55,7 @@ def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
         return _with(finding, notes=(*evidence.notes, note))
     shown = ", ".join(sorted(modules)[:4])
     ran = reach.built.get(finding.package)
-    if ran is not None and (ran.named or not _used(finding, reach)):
+    if ran is not None and (ran.named or ran.any_tool or not _used(finding, reach)):
         note = f"{NEVER_LOADED}: {shown}; not cleared because {ran.reason}"
         return _with(finding, notes=(*evidence.notes, note))
     if reach.blockers:

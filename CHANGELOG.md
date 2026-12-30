@@ -5,13 +5,17 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
-### Known problem
+### Fixed
 
-- **A clear can be wrong when your Python code runs the package as a command**, for example with
-  `subprocess.run("black .")`. This affects every release so far. The held-out evaluation of `v1.0.0-rc.1`
+- **A clear could be wrong when your Python code runs the package as a command**, for example with
+  `subprocess.run("black .")`. Every release so far has this fault. The held-out evaluation of `v1.0.0-rc.1`
   found it: 4 of the 7 clears that could be checked were wrong
-  ([results](docs/benchmark.md#held-out-results)). Until it is fixed, search your code for the package's name
-  before you approve a clear, and check the ones you have approved.
+  ([results](docs/benchmark.md#held-out-results)). vexproof now reads the programs that your code starts, and
+  does not clear a package that may be one of them. If it cannot tell which program is started, it clears no
+  package that installs a command (ADR 0029). Expect fewer clears.
+
+  **Check the clears you have approved:** search your code for the package's name, or scan again after the next
+  release.
 
 ## 1.0.0-rc.1 - Phase 5: frozen for the held-out evaluation
 

@@ -32,7 +32,8 @@ def level0(
     Cleared only if the package is outside the production import closure AND nothing could load
     it in a way the closure cannot see: no computed dynamic imports in the project, its own
     source was readable, and it registers no plugin entry points (which frameworks load by name).
-    Nor may a build or CI command run it (`built`, ADR 0027). What a tool there only imports does
+    Nor may a command run it, in a build, in CI or from the project's code (`built`, ADRs 0027 and
+    0029). What a tool there only imports does
     not count for a package that tests import: being used by tests is what that clear says.
     """
     if package in reach.production:
@@ -40,7 +41,7 @@ def level0(
             cleared=False, notes=("imported by production code (directly or indirectly)",)
         )
     ran = (built or {}).get(package)
-    if ran is not None and (ran.named or package not in reach.test_only):
+    if ran is not None and (ran.named or ran.any_tool or package not in reach.test_only):
         return Level0(
             cleared=False,
             notes=(f"not imported by production code, but not cleared: {ran.reason}",),
