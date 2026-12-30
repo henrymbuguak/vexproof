@@ -11,7 +11,7 @@ figures yourself.
 - `vexproof bench` compares vexproof's answers with both. It is one command, and the main figure needs
   no model and costs nothing.
 - Rules are written against six **tuning** projects. The headline comes from 36 **held-out** projects,
-  which are scored once, for `v1.0.0`. **That run has not happened yet.**
+  which were scored once, on 30 December 2026. **4 of the 7 clears that could be checked were wrong.**
 
 ## What the figures are checked against
 
@@ -41,7 +41,7 @@ mean that an attacker can exploit it.
 | --- | --- | --- |
 | Projects | 6 | 36: 25 chosen by a fixed rule, 11 picked by hand |
 | Used to write vexproof's rules and prompts | Yes | No |
-| Workloads and labels | Public | Sealed until the results are published |
+| Workloads and labels | Public | Sealed before the run, to be published with the results |
 | Scored | On any day, by anyone | Once for a release |
 
 Good results on tuning projects are expected, since the rules were written against them. They show that
@@ -51,7 +51,7 @@ benchmark was feasible, so they are reported apart.
 
 ## Results today
 
-`v0.5.0` on the six tuning projects, 776 alerts:
+The held-out result comes [further down](#held-out-results), and it is much worse. First, `v0.5.0` on the six tuning projects, 776 alerts:
 
 | Measure | Result |
 | --- | --- |
@@ -70,7 +70,34 @@ The full record is in [tuning-53425f4.md](../eval/results/tuning-53425f4.md). Th
 
 ### Held-out results
 
-Not run yet. They will be published here unchanged, whatever they show.
+`v1.0.0-rc.1`, run once on 30 December 2026 without a model. The 25 projects chosen by rule are the headline.
+
+| Measure | Chosen by rule, 25 | Picked by hand, 11 |
+| --- | --- | --- |
+| Alerts | 4,003 | 1,910 |
+| Clears that a run could check | 7, in 3 groups | 0 |
+| **Wrong clears** | **4, in 1 group** | 0 |
+| **Upper bound on the false-clear rate, per group** | **86.5%** | nothing to measure |
+| Clears not checked: no run installed the package version | 25 | 45 |
+| "Never loaded" claims on open alerts, wrong | 20 of 229 (bound 17.2% per group) | 13 of 94 (26.2%) |
+
+Over all 36 projects, 805 modules that loaded were missing from what vexproof thought could load, and 7
+advisories labelled reachable raised no alert.
+
+**Why the four clears were wrong.** All are for `black` 21.4b1 in openapi-python-client. The project runs it from
+its own code, with `subprocess.run("black .", shell=True)`
+([source](https://github.com/openapi-generators/openapi-python-client/blob/47a0e93bdb23985cedf069e0ba0d4900240aa4ca/openapi_python_client/__init__.py#L131)).
+vexproof read the imports, start commands, Dockerfiles and CI files, and none of them name `black`. It does not
+read commands that Python code runs. This gap was noticed before the freeze, on 25 December, and was not
+listed in the documentation. It is not fixed yet. When it is, the figure above stays as it is.
+
+**What was not measured.** The rules also set a run with a model on 10 projects, for reachable verdicts and
+false alarms. The project's owner decided not to run it because of its cost, after the result above was
+known. That departs from the rules, so there is no held-out figure for reachable verdicts.
+
+The files are as the evaluation session wrote them: the [run record](../eval/results/v1.0.0-rc.1/held-out-run.md), the
+[report](../eval/results/v1.0.0-rc.1/held-out.md) and the
+[data](../eval/results/v1.0.0-rc.1/held-out.json).
 
 ## How to read them
 
@@ -157,7 +184,7 @@ Nothing in the dataset is specific to vexproof. To score another tool, compare t
 
 ## The held-out evaluation
 
-The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the run:
+The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the run. Rule 2 was not carried out:
 
 1. The false-clear rate is measured on all 36 projects, without a model.
 2. Reachable verdicts and false alarms are measured on 10 of the 25 projects chosen by rule: those whose
@@ -168,8 +195,8 @@ The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the 
 5. A project that fails is reported as failed. Nothing replaces it.
 6. The result is published unchanged. If a clear turns out wrong, its cause is published with it.
 
-Afterwards the sealed material is published too, so anyone can run the same evaluation. Those projects then
-become tuning projects, and a later release needs new ones.
+The sealed material is to be published too, so that anyone can run the same evaluation. These projects have now
+been seen, so they become tuning projects, and a later held-out figure needs new ones.
 
 ## How the tuning figure changed
 

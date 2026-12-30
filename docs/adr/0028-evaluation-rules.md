@@ -82,3 +82,12 @@ VEXPROOF_MODEL_API=anthropic VEXPROOF_MODEL=claude-haiku-5-5 VEXPROOF_MODEL_EFFO
 - The cap counts each paid call when its answer arrives. Calls already on their way still finish, so
   the total can pass the cap by the cost of a few calls. The project being scanned then is reported
   as failed, since part of it was never asked.
+
+## What happened (added 2026-12-30)
+
+- The run without a model was done once on `v1.0.0-rc.1`: 4 of 7 checked clears were wrong, in 1 of 3 groups, an
+  upper bound of 86.5% per group. The files are in `eval/results/v1.0.0-rc.1/`, and the cause is in
+  [docs/benchmark.md](../benchmark.md#held-out-results).
+- **Rule 2 was not carried out.** The project's owner decided against the paid run because of its cost, after the
+  first result was known. No held-out figure for reachable verdicts or false alarms exists, and none is claimed.
+- One project was run a second time after a network timeout, as rule 5 allows.
