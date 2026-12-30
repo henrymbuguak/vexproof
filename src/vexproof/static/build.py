@@ -27,7 +27,7 @@ from packaging.utils import canonicalize_name
 from vexproof.domain import Package
 from vexproof.sources.tree import SourceTree
 from vexproof.static.closure import ModuleIndex, expand
-from vexproof.static.deploy import deploy_files
+from vexproof.static.deploy import deploy_files, is_shell_script
 from vexproof.static.launches import Launches, project_launches
 from vexproof.static.project import MAX_FILE_BYTES, inside_file
 
@@ -37,7 +37,7 @@ _CI = (
     "bitbucket-pipelines.y*ml", ".drone.y*ml", ".appveyor.y*ml", "appveyor.y*ml",
     "buildspec*.y*ml", ".woodpecker.y*ml", ".woodpecker/*.y*ml",
 )  # fmt: skip
-_CI_SHELL = (".github/**/*.sh", ".gitlab/**/*.sh", ".circleci/**/*.sh", ".travis/**/*.sh")
+_CI_SHELL = (".github/**/*", ".gitlab/**/*", ".circleci/**/*", ".travis/**/*")
 # Keys whose text is run by a shell in at least one of those systems.
 _RUN_KEYS = frozenset(
     {
@@ -157,7 +157,11 @@ def build_commands(root: Path) -> list[tuple[str, str]]:
             found += [(str(rel), c) for c in _run_steps(_read(root, rel))]
     for rel in _matching(root, _CI):
         found += [(str(rel), c) for c in _job_commands(_read(root, rel))]
-    found += [(str(rel), _read(root, rel)) for rel in _matching(root, _CI_SHELL)]
+    found += [
+        (str(rel), _read(root, rel))
+        for rel in _matching(root, _CI_SHELL)
+        if rel.suffix == ".sh" or (not rel.suffix and is_shell_script(root.joinpath(*rel.parts)))
+    ]
     return found
 
 

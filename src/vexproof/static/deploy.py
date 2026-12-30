@@ -4,10 +4,11 @@ A project's own code never imports the server that runs it (`gunicorn app.wsgi` 
 yet that server's code handles every production request, so a server bug cleared as "never
 loaded" is a wrong clear (found by the benchmark on babybuddy, ADR 0023). This module reads the
 files that say how a project is started (Procfile, Dockerfile CMD and ENTRYPOINT, compose
-`command:` and `entrypoint:`, systemd `ExecStart=`, supervisor `command=`, and shell start
-scripts) and turns every command it finds into closure seeds: a console script of an installed
-package seeds the module it runs, `python -m module` seeds that module, and a bare command named
-like a package with no script metadata seeds the whole package.
+`command:` and `entrypoint:`, systemd `ExecStart=`, supervisor `command=`, and shell scripts,
+known by their `.sh` ending or, with no ending, by their first line) and turns every command it
+finds into closure seeds: a console script of an installed package seeds the module it runs,
+`python -m module` seeds that module, and a bare command named like a package with no script
+metadata seeds the whole package.
 
 It only widens the closure, so a word that merely looks like a command can cost a clear but
 never cause a wrong one.
@@ -29,6 +30,7 @@ from vexproof.sources.tree import SourceTree
 from vexproof.static.project import MAX_FILE_BYTES, SKIP_DIRS, inside_file, is_test_path
 
 _COMPOSE = re.compile(r"^(docker-)?compose[\w.-]*\.ya?ml$", re.I)
+_SHELL_LINE = re.compile(rb"^#!.*\b(?:ba|da|a|z|k)?sh\b")
 _LINE_KEYS = {
     "dockerfile": re.compile(r"^\s*(?:CMD|ENTRYPOINT)\s+(.+)$", re.I),
     "compose": re.compile(r"^\s*(?:command|entrypoint)\s*:\s*(.+)$"),
@@ -50,15 +52,25 @@ def deploy_files(root: Path) -> list[tuple[PurePosixPath, str]]:
         dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
         for name in sorted(files):
             kind = _kind(name)
-            if kind is None:
+            if kind is None and "." in name:
                 continue
             rel = PurePosixPath(Path(current, name).relative_to(root).as_posix())
             path = root.joinpath(*rel.parts)
             if is_test_path(rel) or not inside_file(path, root):
                 continue
-            if path.stat().st_size <= MAX_FILE_BYTES:
+            if path.stat().st_size > MAX_FILE_BYTES:
+                continue
+            if kind is None and is_shell_script(path):
+                kind = "shell"
+            if kind is not None:
                 found.append((rel, kind))
     return found
+
+
+def is_shell_script(path: Path) -> bool:
+    """Whether the first line names a shell: `bin/docker-entrypoint` needs no `.sh` ending."""
+    with path.open("rb") as file:
+        return bool(_SHELL_LINE.match(file.readline(200)))
 
 
 def _kind(name: str) -> str | None:

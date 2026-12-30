@@ -14,6 +14,8 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
   does not clear a package that may be one of them. If it cannot tell which program is started, it clears no
   package that installs a command (ADR 0029). Expect fewer clears.
 
+  Shell scripts with no `.sh` ending, such as `bin/docker-entrypoint`, are now read too.
+
   **Check the clears you have approved:** search your code for the package's name, or scan again after the next
   release.
 

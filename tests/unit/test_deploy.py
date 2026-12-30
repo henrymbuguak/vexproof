@@ -56,6 +56,7 @@ def _project(tmp_path: Path, files: dict[str, str]) -> Path:
         ("docker/docker-compose.yml", "services:\n  web:\n    command: gunicorn app.wsgi -b :80\n"),
         ("contrib/app.service", "[Service]\nExecStart=/venv/bin/gunicorn --config c.py app.wsgi\n"),
         ("deploy/start.sh", "#!/bin/sh\nset -e\nexec gunicorn \\\n  app.wsgi\n"),
+        ("bin/docker-entrypoint", "#!/usr/bin/env bash\nexec gunicorn app.wsgi\n"),
     ],
 )
 def test_a_start_command_seeds_its_server(tmp_path: Path, rel: str, text: str) -> None:
@@ -94,6 +95,9 @@ def test_nothing_from_comments_tests_or_other_files(tmp_path: Path) -> None:
             "README.md": "Run it with gunicorn app.wsgi\n",
             "Dockerfile": 'RUN gunicorn --version\nCMD ["python", "manage.py", "runserver"]\n',
             "broken.sh": "echo 'unterminated\n",
+            "NOTES": "gunicorn app.wsgi\n",  # no first line that names a shell
+            "bin/tool": "#!/usr/bin/env python\nX = 'gunicorn app.wsgi'\n",
+            "tests/start": "#!/bin/sh\ngunicorn app.wsgi\n",
         },
     )
     assert deploy_seeds(root, _trees(tmp_path)) == []

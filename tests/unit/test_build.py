@@ -67,6 +67,7 @@ def _project(tmp_path: Path, files: dict[str, str]) -> Path:
         (".travis.yml", "install: pip install x\n"),
         (".travis.yml", "install: [pip install x\n"),  # broken YAML: every line is read
         (".github/scripts/setup.sh", "PIP_X=1 pip install x\n"),
+        (".circleci/pack", "#!/bin/bash\npip install x\n"),  # no ending: the first line says so
     ],
 )
 def test_a_build_command_names_its_tool(tmp_path: Path, rel: str, text: str) -> None:
@@ -87,6 +88,8 @@ def test_words_that_run_nothing(tmp_path: Path) -> None:
             "    uses: x/black@v1\n    with: {path: ~/.cache/pip}\n  - run: echo about lone\n",
             "tests/Dockerfile": "RUN pip check\n",
             "docs/ci.yml": "run: pip check\n",
+            ".github/CODEOWNERS": "pip check\n",
+            ".github/notes.md": "pip check\n",
         },
     )
     assert run_in_build(root, _trees(tmp_path)) == {}

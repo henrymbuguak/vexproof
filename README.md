@@ -498,7 +498,7 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
   label them that way yet.
 - **Some build commands are not read either.** A package that a Dockerfile `RUN` step or a CI file runs is
   not cleared ([ADR 0027](docs/adr/0027-build-and-ci-commands-are-use.md)). Makefiles, `tox.ini`,
-  Jenkinsfiles, shell scripts with no `.sh` ending, plugins named in a tool's own settings (`mkdocs.yml`) and
+  Jenkinsfiles, plugins named in a tool's own settings (`mkdocs.yml`) and
   what a CI action does inside are not read, so check a drafted clear of a tool.
 - **Only Claude reviews call paths.** Muse Spark and other OpenAI-compatible models pick functions
   only, and the hosted Meta Model API is untested.
