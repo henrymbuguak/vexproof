@@ -41,7 +41,7 @@ mean that an attacker can exploit it.
 | --- | --- | --- |
 | Projects | 6 | 36: 25 chosen by a fixed rule, 11 picked by hand |
 | Used to write vexproof's rules and prompts | Yes | No |
-| Workloads and labels | Public | Sealed before the run, to be published with the results |
+| Workloads and labels | Public | Sealed before the run, [published after it](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/seal-1) |
 | Scored | On any day, by anyone | Once for a release |
 
 Good results on tuning projects are expected, since the rules were written against them. They show that
@@ -133,10 +133,14 @@ Docker, a model or an API key, because the records of the runs are in the datase
 ```bash
 git clone https://github.com/henrymbuguak/vexproof.git
 git clone https://github.com/henrymbuguak/py-reachability-bench.git
+git -C py-reachability-bench checkout 98d691fc3c8bc2bbec007f931e30c1f51b47c0fe
 cd vexproof
 uv sync --locked --all-groups
 uv run vexproof bench ../py-reachability-bench --no-model --markdown bench.md
 ```
+
+The `checkout` line picks the dataset version these figures come from. The 36 projects of the held-out evaluation
+are to become tuning projects in later versions, and `vexproof bench` would then scan those too.
 
 The first run downloads packages, fix commits and the advisory snapshot. On 26 December 2026 it took 20
 minutes on a Mac laptop and used about 530 MB in `.vexproof-cache/`. Later runs reuse the saved scans and
@@ -200,8 +204,11 @@ The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the 
 5. A project that fails is reported as failed. Nothing replaces it.
 6. The result is published unchanged. If a clear turns out wrong, its cause is published with it.
 
-The sealed material is to be published too, so that anyone can run the same evaluation. These projects have now
-been seen, so they become tuning projects, and a later held-out figure needs new ones.
+The sealed workloads, observations and labels are public since 30 December 2026, as the release
+[seal-1](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/seal-1).
+The archive's SHA-256 is the one published before the run, `38844833add1148d428ccdfd8b1f6f52b9d5658326ba170ee5ed209e9e3c82ae`,
+so anyone can check that no label changed after the result was known. These projects have now been seen, so they
+become tuning projects, and a later held-out figure needs new ones.
 
 ## How the tuning figure changed
 
