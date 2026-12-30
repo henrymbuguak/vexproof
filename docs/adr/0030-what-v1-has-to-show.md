@@ -1,0 +1,70 @@
+# ADR 0030: What `v1.0.0` has to show on projects not seen before
+
+**Status:** accepted · **Date:** 2026-12-30 · Extends ADR 0019 and ADR 0028 · Evidence:
+[`eval/results/used-projects-2baebbf.md`](../../eval/results/used-projects-2baebbf.md)
+
+## Context
+
+The held-out evaluation of `v1.0.0-rc.1` found 4 wrong clears among the 7 that could be checked. `v1.0.0` waits for a
+better result on new projects, but nobody had said what counts as better. That has to be fixed before anyone sees
+the result.
+
+A new run alone would prove little, because vexproof clears so little. The 25 projects chosen by rule gave 3 groups
+of clears that could be checked, and `v0.6.0` leaves 1. Without a single wrong clear, 3 groups support a bound of only
+63%. A 19% bound takes 14 groups, or about 115 projects at that rate.
+
+The scan of all 42 used projects shows why. One import by a computed name in code that is reached blocks every
+module-level clear in a project (ADR 0008), and 40 of the 42 projects have one. They come from 181 libraries, so
+rules written library by library would not change this much.
+
+The same scan makes a second statement far more often. For 341 alerts it says "never loaded by your code" and leaves
+them open. Runs could check 263 of these, in 94 groups. ADR 0028 already measures it, under its own name.
+
+## Decision
+
+1. **Clears stay as strict as they are.** An import by a computed name still blocks them. Assumed clears stay
+   rejected (ADR 0022): `v1.0.0-rc.1` had 33 of 323 "never loaded" claims wrong on the held-out projects.
+2. **The "never loaded" claim becomes a result of its own, and the main one that `v1.0.0` is judged by.** vexproof
+   shows these alerts as "probably not loaded" and keeps them open. They are never exported as `not_affected`,
+   cannot be proposed or approved as clears, and are not described as safe.
+3. **The next held-out set has 25 new projects,** chosen by a new version of the selection rule that is frozen before
+   its search runs. The number is fixed: none is added or replaced after a result is known.
+4. **`v1.0.0` is released only if both hold** on those projects, for a frozen release candidate:
+   - **"Never loaded" claims, left open:** the approximate 95% upper bound per group is below 10%.
+   - **Clears:** none is wrong. If fewer than 14 groups could be checked, the release says plainly that the evidence for
+     clears is thin.
+
+   | Wrong groups | Groups needed for a bound below 10% |
+   | --- | --- |
+   | 0 | 29 |
+   | 1 | 46 |
+   | 2 | 61 |
+   | 3 | 76 |
+   | 4 | 89 |
+
+5. **What counts as wrong does not change** (ADR 0028, rule 4): a production-shaped run loaded a module that decides the
+   claim, or a label calls the advisory reachable. Groups and bounds are computed as before.
+6. **Runs are sealed before the evaluation, and labels are written blind after it.** Labelling every advisory took 5,474
+   labels for the first set, and most of them decided nothing here. Instead:
+   - The workloads and observations are sealed first, as before.
+   - The evaluation runs once. The hash of its unscored output is published before any labelling.
+   - The evaluation session lists every claim and clear, mixed in random order with as many other alerts from the same
+     projects. The list does not say which is which, and Curation labels all of it without being told.
+   - Only then is the result scored, and published unchanged.
+7. **Reachable verdicts are not part of the target.** They need a paid run, which would be a decision of its own.
+8. **Everything else in ADR 0028 stays,** and so do the dataset's rules for keeping the two sides apart
+   (`HELD-OUT.md`).
+
+## Consequences
+
+- `v1.0.0` promises less than was planned: an order in which to look at alerts, and a few strict clears. It does not
+  promise to clear most alerts.
+- **The target can be missed.** With about 70 groups at most 2 may be wrong. If the true rate is 2%, that happens about
+  83% of the time; at 5%, about 31%. `v1.0.0-rc.1` had 11 wrong groups in 102 on the projects chosen by rule.
+- A missed target is published like any other result. Those projects then become tuning projects, and `v1.0.0` waits.
+- Labels written after the run cost less, but they no longer show reachable advisories that no alert raised. No figure
+  for those will exist on the new set.
+- Labels written after the run rest on Curation not knowing which alerts are claims. The mixed list protects that only
+  in part, since a labeller may guess.
+- Still to do before a release candidate is frozen: show the new result in the command line, web app, MCP server and
+  reports, and look into the modules that runs loaded and the scan missed.
