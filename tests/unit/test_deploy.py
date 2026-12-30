@@ -16,7 +16,7 @@ from vexproof.static.project import scan_project
 
 GUNICORN = Package(name="gunicorn", version="20.1.0")
 CELERY = Package(name="celery", version="5.0.0")
-WAITRESS = Package(name="waitress", version="2.0.0")
+HUEY = Package(name="huey", version="2.0.0")  # no script metadata
 
 
 def _trees(tmp_path: Path) -> dict[Package, SourceTree]:
@@ -36,7 +36,7 @@ def _trees(tmp_path: Path) -> dict[Package, SourceTree]:
         CELERY: make_tree(
             tmp_path / "trees", CELERY, {"celery/__init__.py": "", "celery/__main__.py": ""}
         ),
-        WAITRESS: make_tree(tmp_path / "trees", WAITRESS, {"waitress/__init__.py": ""}),
+        HUEY: make_tree(tmp_path / "trees", HUEY, {"huey/__init__.py": ""}),
     }
 
 
@@ -46,6 +46,12 @@ def _project(tmp_path: Path, files: dict[str, str]) -> Path:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(text)
     return root
+
+
+def _started(root: Path, tmp_path: Path) -> set[str]:
+    """What the project's files start, leaving out servers that count for being installed."""
+    seeds = deploy_seeds(root, _trees(tmp_path))
+    return {module for module, why in seeds if why.startswith("started by")}
 
 
 @pytest.mark.parametrize(
@@ -78,12 +84,12 @@ def test_python_m_and_packages_without_script_metadata(tmp_path: Path) -> None:
     root = _project(
         tmp_path,
         {
-            "Procfile": "worker: python -m celery worker\nweb: waitress-serve app.wsgi:app\n",
-            "supervisord.conf": "[program:x]\ncommand=waitress app.wsgi\n",
+            "Procfile": "worker: python -m celery worker\nweb: huey-serve app.wsgi:app\n",
+            "supervisord.conf": "[program:x]\ncommand=huey app.tasks\n",
         },
     )
-    seeds = {m for m, _ in deploy_seeds(root, _trees(tmp_path))}
-    assert seeds == {"celery", "waitress"}  # -m celery; a bare package name, no script metadata
+    seeds = _started(root, tmp_path)
+    assert seeds == {"celery", "huey"}  # -m celery; a bare package name, no script metadata
 
 
 def test_nothing_from_comments_tests_or_other_files(tmp_path: Path) -> None:
@@ -100,7 +106,7 @@ def test_nothing_from_comments_tests_or_other_files(tmp_path: Path) -> None:
             "tests/start": "#!/bin/sh\ngunicorn app.wsgi\n",
         },
     )
-    assert deploy_seeds(root, _trees(tmp_path)) == []
+    assert _started(root, tmp_path) == set()
     assert [c.file for c in deploy_commands(root)].count("Procfile") == 0
 
 
@@ -117,3 +123,23 @@ def test_scripts_survive_the_tree_cache(tmp_path: Path) -> None:
     tree = _trees(tmp_path)[GUNICORN]
     tree.save()
     assert SourceTree.load(tree.root).scripts == {"gunicorn": "gunicorn.app.wsgiapp"}
+
+
+def test_an_installed_web_server_counts_as_running(tmp_path: Path) -> None:
+    """greaterwms names daphne only in its README, and its whole stack was "never loaded"."""
+    waitress = Package(name="waitress", version="2.0.0")
+    trees = _trees(tmp_path)
+    trees[waitress] = make_tree(tmp_path / "trees", waitress, {"waitress/__init__.py": ""})
+    root = _project(tmp_path, {"README.md": "Run it with gunicorn app.wsgi\n"})
+    seeds = dict(deploy_seeds(root, trees))
+    # celery is no web server; waitress has no script metadata, so all of it counts
+    assert set(seeds) == {"gunicorn.app.wsgiapp", "waitress"}
+    assert seeds["waitress"] == "waitress is an installed web server, taken as running"
+    assert deploy_packages(root, trees) == {GUNICORN, waitress}
+    assert module_reachability(root, trees, {}).is_reached("gunicorn.config")
+
+
+def test_a_start_command_says_more_than_being_installed(tmp_path: Path) -> None:
+    root = _project(tmp_path, {"Procfile": "web: gunicorn app.wsgi\n"})
+    reasons = [why for module, why in deploy_seeds(root, _trees(tmp_path)) if "gunicorn" in module]
+    assert reasons == ["started by `gunicorn app.wsgi` in Procfile"]

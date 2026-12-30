@@ -63,7 +63,7 @@ The held-out result comes [further down](#held-out-results), and it is much wors
 | Reported reachable, labelled not reachable (false alarms) | 47 |
 | Left open, labelled reachable | 100 |
 | Advisories labelled reachable that raised no alert | 0 |
-| "Never loaded" claims on open alerts | 33 checked, in 15 groups, 0 wrong (bound 18.1%). 22 more could not be checked |
+| "Never loaded" claims on open alerts | 29 checked, in 13 groups, 0 wrong (bound 20.6%) |
 
 The full record is in [tuning-53425f4.md](../eval/results/tuning-53425f4.md). The last row came later, on
 `develop`, and the clears and verdicts are the same there.
@@ -96,6 +96,11 @@ listed in the documentation.
 scanned again: 72 of 77 clears remain, the four wrong ones are gone, and none was added. That shows the cause is
 fixed. It is not a new held-out result, because the fix was written after seeing the old one. Reading shell
 scripts that have no `.sh` ending then removed four more clears, which no run had checked, and left 68.
+
+**The wrong "never loaded" claims.** 33 of 323 were wrong, all on alerts that stayed open. 31 are corrected since:
+18 came from an installed web server that no file starts, 11 from a note that said "never loaded" about a package
+that a command may run, and 2 from start scripts with no `.sh` ending
+([ADR 0023](adr/0023-deploy-commands-are-entry-points.md)). Two remain. The table above stays as measured.
 
 **What was not measured.** The rules also set a run with a model on 10 projects, for reachable verdicts and
 false alarms. The project's owner decided not to run it because of its cost, after the result above was
@@ -152,8 +157,8 @@ The last lines should say:
 ```text
 35 clears in 23 independent groups; approximate 95% upper bound per group 12.2%,
 per clear 8.2% (tuning projects)
-never loaded but left open, not part of the rate above: 33 alerts in 15 groups,
-0 wrong; upper bound per group 18.1%, with the clears 7.6%
+never loaded but left open, not part of the rate above: 29 alerts in 13 groups,
+0 wrong; upper bound per group 20.6%, with the clears 8.0%
 verdict: sound
 ```
 
