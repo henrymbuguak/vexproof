@@ -496,7 +496,7 @@ With clears made independent of the pick, a wrong pick can no longer hide a risk
 Known gaps, none of which lets a model clear an alert:
 
 - The names of a project's modules reach the path review outside the tags that mark code, so a file name can carry an instruction.
-- Commands in Makefiles, `tox.ini`, Jenkinsfiles, pre-commit hooks and shell scripts with no `.sh` ending, programs that an installed package starts from its own code (ADR 0029), and what a CI action does inside, are not read. A package that only those run can still be cleared as never imported (ADR 0027), so a person has to know this when approving.
+- Commands in Makefiles, `tox.ini`, Jenkinsfiles and pre-commit hooks, programs that an installed package starts from its own code (ADR 0029), and what a CI action does inside, are not read. A package that only those run can still be cleared as never imported (ADR 0027), so a person has to know this when approving.
 - What a coding agent tells its user about an alert is prose, and no code checks it.
 
 ## Evaluation plan

@@ -94,7 +94,8 @@ listed in the documentation.
 **Fixed since, and the figure above stays as it is.** vexproof now reads those commands
 ([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)). The four projects that had clears were
 scanned again: 72 of 77 clears remain, the four wrong ones are gone, and none was added. That shows the cause is
-fixed. It is not a new held-out result, because the fix was written after seeing the old one.
+fixed. It is not a new held-out result, because the fix was written after seeing the old one. Reading shell
+scripts that have no `.sh` ending then removed four more clears, which no run had checked, and left 68.
 
 **What was not measured.** The rules also set a run with a model on 10 projects, for reachable verdicts and
 false alarms. The project's owner decided not to run it because of its cost, after the result above was
