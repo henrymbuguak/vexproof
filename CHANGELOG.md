@@ -3,12 +3,21 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
-## Unreleased
+## 0.7.0 - Fixes from the second held-out evaluation
+
+The evaluation of `v1.0.0-rc.2` on 25 new projects found 3 of 16 checked clears wrong
+([results](docs/benchmark.md#held-out-results)). This release fixes both causes. It is numbered `0.7.0` because that result
+does not support a `1.0.0`, which waits for another set of new projects. It is newer than `v1.0.0-rc.2` although its
+number is lower, and it holds everything listed there too: "probably not loaded" as a result of its own, and more ways of
+loading a module that are followed.
+
+**Upgrade from any earlier version.** If you copied the GitHub Actions example, change `VEXPROOF_REF` to `v0.7.0`.
+On the tuning set 775 of 776 verdicts are the same as before, and one clear is given up ([results](eval/results/tuning-9a9cb5d.md)).
 
 ### Fixed
 
 Both gaps caused wrong claims in the held-out evaluation of `v1.0.0-rc.2`
-([results](docs/benchmark.md#held-out-results)), and every release so far has them. **Check the clears you have approved**
+([results](docs/benchmark.md#held-out-results)), and every release up to it has them. **Check the clears you have approved**
 if either applies to your project ([ADR 0032](docs/adr/0032-code-that-vexproof-did-not-follow.md)).
 
 - **A clear of `dnspython` could be wrong if `eventlet` is installed.** `eventlet` loads it through a function of its own.
@@ -19,7 +28,7 @@ if either applies to your project ([ADR 0032](docs/adr/0032-code-that-vexproof-d
 
 On the 67 projects used so far, no clear or "never loaded" claim that a run could check is wrong. That is **not** a
 held-out result: the fixes were written after reading those runs. On the 42 earlier projects 41 clears are given up, none
-known to be wrong. On the six tuning projects no verdict changes.
+known to be wrong. One of them is on the six tuning projects, which now have 34 clears in 22 groups.
 
 ### Measured
 
@@ -33,7 +42,7 @@ that cannot change afterwards. `v1.0.0` was to follow only if it met the target 
 [ADR 0030](docs/adr/0030-what-v1-has-to-show.md). It did not ([results](docs/benchmark.md#held-out-results)). On the tuning set every verdict is the same as in `v0.6.0`
 ([results](eval/results/tuning-d96bb8c.md)).
 
-**For everyday use, stay on `v0.6.0`.** The GitHub Actions example still points at it.
+**For everyday use, take `v0.7.0`.** This candidate has the faults that the evaluation found.
 
 ### Added
 
@@ -106,8 +115,7 @@ The release candidate for `v1.0.0`, tagged so that the held-out evaluation runs 
 change afterwards. The evaluation has not run yet. On the tuning set every verdict is the same as in
 `v0.5.0` ([results](eval/results/tuning-a2779b7.md)).
 
-**For everyday use, stay on `v0.5.0` or wait for `v1.0.0`.** The GitHub Actions example still points at
-`v0.5.0`.
+**For everyday use, take `v0.7.0`.** This candidate has the faults that the evaluations found.
 
 ### Added
 

@@ -56,7 +56,9 @@ Free scans without a model, scored against the published runs and labels:
 
 - **This is not a held-out result,** and `v1.0.0` still waits. The rules were written after reading these very runs, so 0
   wrong is what they were built to give. The published result of `v1.0.0-rc.2` does not change.
-- On the six tuning projects all 776 verdicts are the same, with and without recorded model answers.
+- On the six tuning projects 775 of 776 verdicts are the same, with and without recorded model answers. The other is the
+  `zipp` clear below, so 34 clears in 22 groups are left there (35 in 23 before). *(Corrected on the day it was
+  written: it first said that all 776 were the same, because that check had reused saved scans.)*
 - **41 clears on the earlier projects are given up, and nothing showed that they were wrong.** 40 are of GitPython on
   fastapi-realworld, on a version that no run installed. The package-level closure cleared it while the module-level
   one said that `git` loads, because `black` holds the string `"git.exe"`. That reading is too careful, but a clear

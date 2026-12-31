@@ -85,21 +85,21 @@ benchmark was feasible, so they are reported apart.
 
 ## Results today
 
-The held-out results come [further down](#held-out-results), and they are much worse. First, `v0.6.0` on the six tuning projects, 776 alerts:
+The held-out results come [further down](#held-out-results), and they are much worse. First, `v0.7.0` on the six tuning projects, 776 alerts:
 
 | Measure | Result |
 | --- | --- |
-| Clears | 35, in 23 groups |
+| Clears | 34, in 22 groups |
 | Clears contradicted by a run, or on an advisory labelled reachable | **0** |
-| **Upper bound on the false-clear rate, per group (the headline measure)** | **12.2%** |
-| Upper bound per clear | 8.2% |
+| **Upper bound on the false-clear rate, per group (the headline measure)** | **12.7%** |
+| Upper bound per clear | 8.4% |
 | Reported reachable, labelled reachable | 140 |
 | Reported reachable, labelled not reachable (false alarms) | 47 |
 | Left open, labelled reachable | 100 |
 | Advisories labelled reachable that raised no alert | 0 |
 | "Never loaded" claims on open alerts | 29 checked, in 13 groups, 0 wrong (bound 20.6%) |
 
-The full record is in [tuning-be56dc6.md](../eval/results/tuning-be56dc6.md).
+The full record is in [tuning-9a9cb5d.md](../eval/results/tuning-9a9cb5d.md).
 
 ### Held-out results
 
@@ -130,7 +130,7 @@ advisories is also labelled reachable.
 **That gap could also cause a wrong clear.**
 
 Neither gap was listed in the documentation, and every release up to `v1.0.0-rc.2` has both. Both are
-fixed after it ([ADR 0032](adr/0032-code-that-vexproof-did-not-follow.md)). The figures above stay as published: only another set of
+fixed in `v0.7.0` ([ADR 0032](adr/0032-code-that-vexproof-did-not-follow.md)). The figures above stay as published: only another set of
 new projects can test the fixes.
 
 **What to keep in mind.** One sealed workload left part of its application unexercised, so the claims on that project were
@@ -187,16 +187,16 @@ The files are as the evaluation session wrote them: the [run record](../eval/res
 
 ## How to read them
 
-**Why an upper bound, and not "0% wrong".** Finding no mistake in 23 tries does not mean that there are
+**Why an upper bound, and not "0% wrong".** Finding no mistake in 22 tries does not mean that there are
 none. The bound answers a different question: how high could the real rate be and still give a
-result this good at least one time in twenty? With 23 groups and none wrong, that is 12.2%.
+result this good at least one time in twenty? With 22 groups and none wrong, that is 12.7%.
 
 **Why groups.** Ten alerts in the same Pillow module are cleared for one reason, so they are right or wrong
 together. Counting them as ten successes would flatter the result. Clears that share a deciding module
 in the same package version count as one group. The groups are treated as independent, which is not quite
 true, so the bound is approximate and probably a little optimistic.
 
-**More groups give a lower bound.** With none wrong: 5 groups give 45.1%, 10 give 25.9%, 23 give 12.2%, and
+**More groups give a lower bound.** With none wrong: 5 groups give 45.1%, 10 give 25.9%, 22 give 12.7%, and
 about 150 are needed for 2%.
 
 **"Not contradicted" is not "proven".** A module that only loads in a situation no run covered goes unseen.
@@ -231,10 +231,10 @@ take seconds.
 The last lines should say:
 
 ```text
-35 clears in 23 independent groups; approximate 95% upper bound per group 12.2%,
-per clear 8.2% (tuning projects)
+34 clears in 22 independent groups; approximate 95% upper bound per group 12.7%,
+per clear 8.4% (tuning projects)
 never loaded but left open, not part of the rate above: 29 alerts in 13 groups,
-0 wrong; upper bound per group 20.6%, with the clears 8.0%
+0 wrong; upper bound per group 20.6%, with the clears 8.2%
 verdict: sound
 ```
 
@@ -312,6 +312,7 @@ are tuning projects now, and a later held-out figure needs new ones.
 | 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.1`, the version frozen for the held-out evaluation ([results](../eval/results/tuning-a2779b7.md)) |
 | 30 December | 35, 23 | 12.2% | Unchanged in `v0.6.0`, where commands that Python code runs count as use ([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)) and an installed web server counts as running ([results](../eval/results/tuning-be56dc6.md)) |
 | 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.2`, the version frozen for the evaluation on 25 new projects ([results](../eval/results/tuning-d96bb8c.md)) |
+| 31 December | 34, 22 | 12.7% | `v0.7.0` follows functions that import a name, clears nothing beside code from outside PyPI, and gives up a clear of `zipp` whose module it knows can load ([ADR 0032](adr/0032-code-that-vexproof-did-not-follow.md), [results](../eval/results/tuning-9a9cb5d.md)) |
 
 The labels also showed a gap: 35 reachable advisories in packages installed beside the pinned requirements
 (certifi, idna, urllib3 and requests) had raised no alert. Since the change of 17 December, none is missed.
