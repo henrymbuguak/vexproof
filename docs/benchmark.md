@@ -103,6 +103,9 @@ The full record is in [tuning-9a9cb5d.md](../eval/results/tuning-9a9cb5d.md).
 
 ### Held-out results
 
+A third set of 25 projects is chosen. `v1.0.0-rc.3` will run on it once, with the same target
+([ADR 0030](adr/0030-what-v1-has-to-show.md)). It has not run yet.
+
 #### Second set: `v1.0.0-rc.2`, 31 December 2026
 
 Run once, without a model, on 25 projects chosen by rule. No project failed.
@@ -313,6 +316,7 @@ are tuning projects now, and a later held-out figure needs new ones.
 | 30 December | 35, 23 | 12.2% | Unchanged in `v0.6.0`, where commands that Python code runs count as use ([ADR 0029](adr/0029-programs-that-python-code-starts-are-use.md)) and an installed web server counts as running ([results](../eval/results/tuning-be56dc6.md)) |
 | 30 December | 35, 23 | 12.2% | Unchanged in `v1.0.0-rc.2`, the version frozen for the evaluation on 25 new projects ([results](../eval/results/tuning-d96bb8c.md)) |
 | 31 December | 34, 22 | 12.7% | `v0.7.0` follows functions that import a name, clears nothing beside code from outside PyPI, and gives up a clear of `zipp` whose module it knows can load ([ADR 0032](adr/0032-code-that-vexproof-did-not-follow.md), [results](../eval/results/tuning-9a9cb5d.md)) |
+| 31 December | 34, 22 | 12.7% | Unchanged in `v1.0.0-rc.3`, the version frozen for the third evaluation ([results](../eval/results/tuning-8ee04fe.md)) |
 
 The labels also showed a gap: 35 reachable advisories in packages installed beside the pinned requirements
 (certifi, idna, urllib3 and requests) had raised no alert. Since the change of 17 December, none is missed.

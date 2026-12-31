@@ -64,6 +64,13 @@ claims, 4 of 118 were wrong, in 3 of 60 groups: a bound of 12.4%. Of the clears,
 result is published unchanged in [`eval/results/v1.0.0-rc.2/`](../../eval/results/v1.0.0-rc.2/held-out-run.md), with the causes in
 [docs/benchmark.md](../benchmark.md#held-out-results). `v1.0.0` waits, and the 25 projects are tuning projects now.
 
+## The next set
+
+*(Added on 2026-12-31, after that set was chosen and before any workload for it was sealed.)* The third held-out set is the 25
+projects that version 5 of the selection rule chose. Points 4 to 8 apply to it unchanged, for `v1.0.0-rc.3`: the same target, one run,
+and a result that is published whatever it says. The published result will say that it is the second attempt at this
+target, because trying again gives luck another chance.
+
 ## Commands
 
 *(Added on 2026-12-30, before the search for new projects ran.)* Three commands carry out point 6. The release
