@@ -1,0 +1,1487 @@
+{
+  "format": 1,
+  "seed": "96294d660a48e0311ee62af87b403c90",
+  "output_sha256": "7161186938f62759a80f49705089e601a5af93743c4e33bfb92a94a70c2d9c45",
+  "list_sha256": "9cdabd39979bf73960fcdd5ce69a3132cab2d83d2ec4af2a301359298e4defc5",
+  "others": 211,
+  "fewer_others_than_scored": false,
+  "scored": [
+    {
+      "project": "asrt_speechrecognition",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-3f63-hfp8-52jq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "asrt_speechrecognition",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "asrt_speechrecognition",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "asrt_speechrecognition",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "asrt_speechrecognition",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-8ghj-p4vj-mr35",
+      "claim": "never loaded"
+    },
+    {
+      "project": "asrt_speechrecognition",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "asrt_speechrecognition",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "chatlm-mini-chinese",
+      "package": "modelscope",
+      "version": "1.11.1",
+      "advisory": "GHSA-fhhq-h4hg-549x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "chatlm-mini-chinese",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "chatlm-mini-chinese",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "chatlm-mini-chinese",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "chatlm-mini-chinese",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "chatlm-mini-chinese",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "cloudproxy",
+      "package": "protobuf",
+      "version": "4.23.2",
+      "advisory": "GHSA-7gcm-g887-7qv7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "cloudproxy",
+      "package": "protobuf",
+      "version": "4.23.2",
+      "advisory": "GHSA-8qvm-5x2c-j2w7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "endurain",
+      "package": "dnspython",
+      "version": "2.6.1",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "endurain",
+      "package": "jinja2",
+      "version": "3.1.4",
+      "advisory": "GHSA-cpwx-vrp4-4pq7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "endurain",
+      "package": "jinja2",
+      "version": "3.1.4",
+      "advisory": "GHSA-gmj6-6f8f-6699",
+      "claim": "never loaded"
+    },
+    {
+      "project": "endurain",
+      "package": "jinja2",
+      "version": "3.1.4",
+      "advisory": "GHSA-q2x7-8rv6-6q7h",
+      "claim": "never loaded"
+    },
+    {
+      "project": "endurain",
+      "package": "protobuf",
+      "version": "4.25.3",
+      "advisory": "GHSA-7gcm-g887-7qv7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "django-allauth",
+      "version": "0.43.0",
+      "advisory": "GHSA-8m3c-c723-h4p4",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-3f63-hfp8-52jq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-8vj2-vxx3-667w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-9hw9-ch79-4vh6",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "pillow",
+      "version": "7.1.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "evalai",
+      "package": "tqdm",
+      "version": "4.54.0",
+      "advisory": "GHSA-g7vv-2v7x-gj9p",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "dnspython",
+      "version": "1.16.0",
+      "advisory": "GHSA-3rq5-2g8h-59hc",
+      "claim": "clear"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "dnspython",
+      "version": "1.16.0",
+      "advisory": "GHSA-45c3-73f7-pv4m",
+      "claim": "clear"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "dnspython",
+      "version": "1.16.0",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "clear"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-3f63-hfp8-52jq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-8vj2-vxx3-667w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-9hw9-ch79-4vh6",
+      "claim": "never loaded"
+    },
+    {
+      "project": "flask-restful-example",
+      "package": "pillow",
+      "version": "8.1.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "honcho",
+      "package": "dnspython",
+      "version": "2.6.1",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "honcho",
+      "package": "protobuf",
+      "version": "4.25.3",
+      "advisory": "GHSA-7gcm-g887-7qv7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "instagraph",
+      "package": "pillow",
+      "version": "10.0.0",
+      "advisory": "GHSA-3f63-hfp8-52jq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "instagraph",
+      "package": "pillow",
+      "version": "10.0.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "instagraph",
+      "package": "pillow",
+      "version": "10.0.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "instagraph",
+      "package": "pillow",
+      "version": "10.0.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "instagraph",
+      "package": "pillow",
+      "version": "10.0.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "instagraph",
+      "package": "pillow",
+      "version": "10.0.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "instagraph",
+      "package": "tqdm",
+      "version": "4.66.1",
+      "advisory": "GHSA-g7vv-2v7x-gj9p",
+      "claim": "never loaded"
+    },
+    {
+      "project": "koboldai-client",
+      "package": "dnspython",
+      "version": "2.2.1",
+      "advisory": "GHSA-3rq5-2g8h-59hc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "koboldai-client",
+      "package": "dnspython",
+      "version": "2.2.1",
+      "advisory": "GHSA-45c3-73f7-pv4m",
+      "claim": "never loaded"
+    },
+    {
+      "project": "koboldai-client",
+      "package": "dnspython",
+      "version": "2.2.1",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "koboldai-client",
+      "package": "protobuf",
+      "version": "4.25.1",
+      "advisory": "GHSA-7gcm-g887-7qv7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "django",
+      "version": "4.2.10",
+      "advisory": "GHSA-7cqx-w4gp-37v7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "django",
+      "version": "4.2.10",
+      "advisory": "GHSA-crhf-3pfg-w68w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "django",
+      "version": "4.2.10",
+      "advisory": "GHSA-mwm9-4648-f68q",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "django",
+      "version": "4.2.10",
+      "advisory": "GHSA-q238-5cxm-5c9h",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "django",
+      "version": "4.2.10",
+      "advisory": "GHSA-wvqv-fj8w-qmhm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "pillow",
+      "version": "10.2.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "pillow",
+      "version": "10.2.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "pillow",
+      "version": "10.2.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "pillow",
+      "version": "10.2.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "pillow",
+      "version": "10.2.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "social-auth-core",
+      "version": "4.5.2",
+      "advisory": "GHSA-3c93-f73f-qc9h",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "social-auth-core",
+      "version": "4.5.2",
+      "advisory": "GHSA-526j-582w-7fm9",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "social-auth-core",
+      "version": "4.5.2",
+      "advisory": "GHSA-h2r5-x5m7-3935",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "social-auth-core",
+      "version": "4.5.2",
+      "advisory": "GHSA-vq6g-g6c7-5f2j",
+      "claim": "never loaded"
+    },
+    {
+      "project": "misago",
+      "package": "social-auth-core",
+      "version": "4.5.2",
+      "advisory": "GHSA-x7qq-23vw-7pfg",
+      "claim": "never loaded"
+    },
+    {
+      "project": "music-tag-web",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-3f63-hfp8-52jq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "music-tag-web",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "music-tag-web",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "music-tag-web",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "music-tag-web",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-8ghj-p4vj-mr35",
+      "claim": "never loaded"
+    },
+    {
+      "project": "music-tag-web",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "music-tag-web",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "mwmbl",
+      "package": "django-allauth",
+      "version": "0.57.2",
+      "advisory": "GHSA-8m3c-c723-h4p4",
+      "claim": "never loaded"
+    },
+    {
+      "project": "mwmbl",
+      "package": "oauthlib",
+      "version": "3.2.2",
+      "advisory": "GHSA-7984-qgvg-3j9c",
+      "claim": "never loaded"
+    },
+    {
+      "project": "mwmbl",
+      "package": "oauthlib",
+      "version": "3.2.2",
+      "advisory": "GHSA-hj66-6f7g-4r5v",
+      "claim": "never loaded"
+    },
+    {
+      "project": "mwmbl",
+      "package": "oauthlib",
+      "version": "3.2.2",
+      "advisory": "GHSA-xpv3-w29h-x7cv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "mwmbl",
+      "package": "starlette",
+      "version": "0.16.0",
+      "advisory": "GHSA-v5gw-mw7f-84px",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "dnspython",
+      "version": "2.6.1",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "httplib2",
+      "version": "0.22.0",
+      "advisory": "GHSA-j5g9-f88f-gfj3",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "mistune",
+      "version": "3.0.2",
+      "advisory": "GHSA-2hm2-hc3v-44h9",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "mistune",
+      "version": "3.0.2",
+      "advisory": "GHSA-8mpj-m6qm-5qr8",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "mistune",
+      "version": "3.0.2",
+      "advisory": "GHSA-h7ww-273w-6cm8",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "mistune",
+      "version": "3.0.2",
+      "advisory": "GHSA-r4rv-85jg-w4mf",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "pycryptodome",
+      "version": "3.19.0",
+      "advisory": "GHSA-j225-cvw7-qrx7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "nextpy",
+      "package": "pymdown-extensions",
+      "version": "10.7",
+      "advisory": "GHSA-9xwg-3r6f-jcx2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-27jp-wm6q-gp25",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-2m57-hf25-phgg",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-3496-9g83-7v6x",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-cfqr-cjx5-5jcm",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-f2ff-p2ww-7p4p",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-prg7-hcfm-mfcr",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-pwgv-4x5q-6m9f",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-rrm6-wvj7-cwh2",
+      "claim": "clear"
+    },
+    {
+      "project": "openagents",
+      "package": "sqlparse",
+      "version": "0.4.2",
+      "advisory": "GHSA-xmww-55xg-h3vc",
+      "claim": "clear"
+    },
+    {
+      "project": "opencontracts",
+      "package": "django",
+      "version": "3.2.9",
+      "advisory": "GHSA-xxj9-f6rv-m3x4",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pdfminer-six",
+      "version": "20231228",
+      "advisory": "GHSA-f83h-ghpp-7wcc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pdfminer-six",
+      "version": "20231228",
+      "advisory": "GHSA-wf5f-4jwr-ppcp",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-3f63-hfp8-52jq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pillow",
+      "version": "9.4.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pylint",
+      "version": "2.17.7",
+      "advisory": "GHSA-22qq-2fwx-7p67",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pymdown-extensions",
+      "version": "10.8.1",
+      "advisory": "GHSA-9xwg-3r6f-jcx2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-23w6-3w8w-8484",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-248m-82v9-q6g6",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-2q4j-m29v-hq73",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-2rw7-x74f-jg35",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-39mj-jf6j-2qj3",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-3crg-w4f6-42mx",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-42gh-23hr-vphw",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-4f6g-68pf-7vhv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-4pxv-j86v-mhcw",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-4vqv-7265-gm2w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-4xc4-762w-m6cg",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-55h5-xmcq-c37v",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-5849-834g-hvw5",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-5jq2-8x83-x246",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-5qjq-93h5-hrgp",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-5xf7-4p34-54qr",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-62m5-6wh8-28x7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-6c7f-9265-g8fw",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-6vvc-x485-93v7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-763m-79hh-57f2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-7gw9-cf7v-778f",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-7mh2-4gg2-979f",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-996q-pr4m-cvgq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-9m86-7pmv-2852",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-9mvc-8737-8j8h",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-9mx8-4j7g-633p",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-cgf9-327m-v77c",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-cggf-277g-3q54",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-f2v5-7jq9-h8cg",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-f54x-cmq8-qg57",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-fc8x-2rww-xw9m",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-fp3f-mc75-235c",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-fp3h-c4fm-7vvf",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-g867-7843-wf8q",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-gmh7-3g9r-mjh5",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-hqmh-ppp3-xvm7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-jfx9-29x2-rv3j",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-jj6c-8h6c-hppx",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-jp53-mhqp-8xcg",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-jr96-gvgh-j3r4",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-jw7q-gvrg-4vj3",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-m449-cwjh-6pw7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-mfr5-77xh-9j7h",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-qfv9-64jg-mh7p",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-qv6h-rv94-w285",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-v247-6f48-mgcj",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-vxwm-8m4v-3m2w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-w23x-9jrw-r45c",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-wgvp-vg3v-2xq3",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-x284-j5p8-9c5p",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-x3rh-gjgm-fmqc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "pypdf",
+      "version": "4.2.0",
+      "advisory": "GHSA-x7hp-r3qg-r3cj",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-43mp-35q3-x3fq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-494p-63j8-28p3",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-558c-9hv2-4prj",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-597g-3phw-6986",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-94p9-xgh2-xp45",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-9h9j-4vrj-gf7g",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-c947-3pg5-gm8q",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-c978-59m8-c77v",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-cw65-gx24-rc82",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-cx28-75q4-x26q",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-fc2g-4w5p-6whm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-hhxq-47xx-j5xx",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-qmx5-4p3x-wvqf",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "GHSA-x78j-v8h9-3j2q",
+      "claim": "never loaded"
+    },
+    {
+      "project": "opencontracts",
+      "package": "virtualenv",
+      "version": "20.26.2",
+      "advisory": "PYSEC-2026-4372",
+      "claim": "never loaded"
+    },
+    {
+      "project": "pontoon",
+      "package": "django-allauth",
+      "version": "0.51.0",
+      "advisory": "GHSA-8m3c-c723-h4p4",
+      "claim": "never loaded"
+    },
+    {
+      "project": "pontoon",
+      "package": "oauthlib",
+      "version": "3.2.2",
+      "advisory": "GHSA-7984-qgvg-3j9c",
+      "claim": "never loaded"
+    },
+    {
+      "project": "pontoon",
+      "package": "oauthlib",
+      "version": "3.2.2",
+      "advisory": "GHSA-hj66-6f7g-4r5v",
+      "claim": "never loaded"
+    },
+    {
+      "project": "pontoon",
+      "package": "oauthlib",
+      "version": "3.2.2",
+      "advisory": "GHSA-xpv3-w29h-x7cv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "qexo",
+      "package": "dnspython",
+      "version": "2.2.1",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "qodo-cover",
+      "package": "soupsieve",
+      "version": "2.5",
+      "advisory": "GHSA-4j63-6c4x-wfg4",
+      "claim": "never loaded"
+    },
+    {
+      "project": "qodo-cover",
+      "package": "soupsieve",
+      "version": "2.5",
+      "advisory": "GHSA-6655-6qjp-jx7x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "qodo-cover",
+      "package": "soupsieve",
+      "version": "2.5",
+      "advisory": "GHSA-7g44-g9rc-x53w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "qodo-cover",
+      "package": "soupsieve",
+      "version": "2.5",
+      "advisory": "GHSA-gjv8-xp57-g29c",
+      "claim": "never loaded"
+    },
+    {
+      "project": "qodo-cover",
+      "package": "soupsieve",
+      "version": "2.5",
+      "advisory": "GHSA-j934-xhv5-fg8f",
+      "claim": "never loaded"
+    },
+    {
+      "project": "qodo-cover",
+      "package": "soupsieve",
+      "version": "2.5",
+      "advisory": "GHSA-mmhr-3c5m-f64f",
+      "claim": "never loaded"
+    },
+    {
+      "project": "swirl-search",
+      "package": "dnspython",
+      "version": "2.6.1",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "never loaded"
+    },
+    {
+      "project": "swirl-search",
+      "package": "protobuf",
+      "version": "4.25.3",
+      "advisory": "GHSA-7gcm-g887-7qv7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "tradingview-webhook-bot",
+      "package": "black",
+      "version": "21.5b1",
+      "advisory": "GHSA-cg8m-r9f2-5wm2",
+      "claim": "clear"
+    },
+    {
+      "project": "tradingview-webhook-bot",
+      "package": "black",
+      "version": "21.5b1",
+      "advisory": "GHSA-fj7x-q9j7-g6q6",
+      "claim": "clear"
+    },
+    {
+      "project": "tradingview-webhook-bot",
+      "package": "black",
+      "version": "21.5b1",
+      "advisory": "PYSEC-2026-2120",
+      "claim": "clear"
+    },
+    {
+      "project": "tradingview-webhook-bot",
+      "package": "black",
+      "version": "21.5b1",
+      "advisory": "PYSEC-2026-2121",
+      "claim": "clear"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-3f63-hfp8-52jq",
+      "claim": "never loaded"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-8vj2-vxx3-667w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-9hw9-ch79-4vh6",
+      "claim": "never loaded"
+    },
+    {
+      "project": "webodm",
+      "package": "pillow",
+      "version": "8.3.2",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "django",
+      "version": "5.0.6",
+      "advisory": "GHSA-7cqx-w4gp-37v7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "django",
+      "version": "5.0.6",
+      "advisory": "GHSA-crhf-3pfg-w68w",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "django",
+      "version": "5.0.6",
+      "advisory": "GHSA-q238-5cxm-5c9h",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "django",
+      "version": "5.0.6",
+      "advisory": "GHSA-wvqv-fj8w-qmhm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-3j72-p6qg-6xp7",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-45hq-cxwh-f6vc",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-5x94-69rx-g8h2",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-8v84-f9pq-wr9x",
+      "claim": "never loaded"
+    },
+    {
+      "project": "yamtrack",
+      "package": "pillow",
+      "version": "10.3.0",
+      "advisory": "GHSA-phj9-mv4w-65pm",
+      "claim": "never loaded"
+    },
+    {
+      "project": "zwift-offline",
+      "package": "dnspython",
+      "version": "2.6.1",
+      "advisory": "GHSA-vvf4-9x63-8xvv",
+      "claim": "never loaded"
+    }
+  ]
+}
