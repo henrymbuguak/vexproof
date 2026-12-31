@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged up to `v1.0.0-rc.2`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); **86.5% on held-out projects chosen by rule, twice** (`v1.0.0-rc.1`, 30 December: 7 checked clears in 3 groups, 4 of them wrong; `v1.0.0-rc.2`, 31 December, on 25 others: 16 in 3 groups, 3 of them wrong) | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 12.7% from 22 tuning groups (`vexproof bench` on `v0.7.0`, 31 December: 34 clears, none contradicted by a production-shaped run or labelled reachable; 12.2% from 23 groups from `v0.3.0` to `v1.0.0-rc.2`; 11.7% from 24 groups before the inventory became the installed set); **86.5% on held-out projects chosen by rule, twice** (`v1.0.0-rc.1`, 30 December: 7 checked clears in 3 groups, 4 of them wrong; `v1.0.0-rc.2`, 31 December, on 25 others: 16 in 3 groups, 3 of them wrong) | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | 0 of 28 attacks, three runs, three pairs of models | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -90,7 +90,7 @@ vexproof already has the right trust model; what it lacks is reach, evidence and
 | --- | --- | --- |
 | Most alerts stay open | 172 of 231 open | Agent loop |
 | Accuracy rests on a tiny sample | 14 hand labels, two Django projects | Evaluation plan |
-| The false-clear claim is weak | 23 tuning groups bound the rate below 12.2%, but on held-out projects 4 of 7 checked clears were wrong, and 3 of 16 on a second set, both a bound of 86.5% | Evaluation plan |
+| The false-clear claim is weak | 22 tuning groups bound the rate below 12.7%, but on held-out projects 4 of 7 checked clears were wrong, and 3 of 16 on a second set, both a bound of 86.5% | Evaluation plan |
 | A wrong pick with a real quote can pass | The verifier checks grounding, not meaning | Agent loop, verifier contract |
 | No tool use, no MCP, no Claude | The model only picks among candidates | Provider layer, MCP server |
 | Untrusted text reaches the model untested | Advisories and commits are attacker-writable | Security and threat model |
@@ -688,7 +688,7 @@ held-out groups were never checked against a run and stay as quoted until the re
   on those projects before then. The 11 hand-picked held-out projects had their blocker lists
   read in the feasibility passes, so they are reported as a separate tier and never pooled into
   the headline.
-- **Beside it:** the tuning-set bound, 12.2% from 23 groups from `v0.3.0` to `v1.0.0-rc.2`, always labelled as tuning and never quoted
+- **Beside it:** the tuning-set bound, 12.7% from 22 groups in `v0.7.0` (12.2% from 23 before), always labelled as tuning and never quoted
   alone.
 - **Long-run goal:** below 2%, about 150 held-out groups. Pass 2 shows what limits them: ten of
   sixteen candidates import by computed name in their own code, so held-out groups grow through
@@ -898,6 +898,7 @@ The work stays in [henrymbuguak/vexproof](https://github.com/henrymbuguak/vexpro
 | `v1.0.0-rc.1` | Frozen for the held-out evaluation | 30 Dec 2026, during Phase 5 |
 | `v0.6.0` | The causes found by the held-out evaluation, fixed | 30 Dec 2026, during Phase 5 |
 | `v1.0.0-rc.2` | Frozen for the evaluation on 25 new projects | 30 Dec 2026, during Phase 5 |
+| `v0.7.0` | The causes found by the second held-out evaluation, fixed | 31 Dec 2026, during Phase 5 |
 | `v1.0.0` | The held-out target of [ADR 0030](adr/0030-what-v1-has-to-show.md), met on projects not seen before. `v1.0.0-rc.2` missed it | Not dated |
 
 Release tags go on `develop`; `main` never moves. Each release gets a changelog entry and a results file under `eval/results/`, named by commit as the existing ones are.
