@@ -21,6 +21,8 @@ from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from vexproof.ingest.metadata import MAX_MEMBER_BYTES, Requires, Unreadable, from_project
+from vexproof.ingest.outside import outside_name
+from vexproof.ingest.requirements import ENVIRONMENT
 
 _DECLARES = ("setup.py", "setup.cfg", "pyproject.toml", "Pipfile")
 _TEXT = (".txt", ".in", ".cfg", ".toml", ".py")
@@ -40,6 +42,12 @@ class OwnRequirements:
     left_out: tuple[str, ...] = ()  # those extras
     unreadable: str | None = None  # why the dependencies are unknown
     mentions: frozenset[str] = frozenset()  # requirements files an unreadable setup.py names
+
+    @property
+    def outside(self) -> list[str]:
+        """Packages it installs from a URL or a Git address (`outside.py`)."""
+        named = (outside_name(line, ENVIRONMENT) for line in self.lines)
+        return [name for name in named if name]
 
     @property
     def names(self) -> frozenset[str]:

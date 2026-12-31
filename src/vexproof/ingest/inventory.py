@@ -25,6 +25,7 @@ from packaging.utils import canonicalize_name
 
 from vexproof.domain import Package
 from vexproof.domain.models import Found
+from vexproof.ingest.outside import outside_blocker
 from vexproof.ingest.own import OwnRequirements
 from vexproof.ingest.python import ProjectPython
 from vexproof.ingest.requirements import RequirementsRead
@@ -37,11 +38,24 @@ log = structlog.get_logger(__name__)
 class Inventory:
     packages: tuple[Package, ...]
     blockers: tuple[str, ...] = ()  # why no clear can rest on the closure
+    outside: tuple[str, ...] = ()  # packages installed from outside PyPI, so not read (ADR 0032)
     python: str | None = None  # the Python resolved for, and where the project states it
     cutoff: str | None = None  # the end of the commit's day, ISO 8601
     unresolved: Mapping[str, str] = field(default_factory=dict)  # package -> why
     fallbacks: tuple[str, ...] = ()  # packages whose every file postdates the cutoff
     notes: tuple[str, ...] = ()
+
+
+def not_read(outside: Iterable[str], folders: Mapping[str, str]) -> tuple[str, ...]:
+    """Why no clear can rest on the closure when the project installs code that is not on PyPI."""
+    names = sorted(set(outside))
+    blockers = [outside_blocker(names)] if names else []
+    blockers += [
+        f"{file} installs the folder {folder}, and what that requires is not read, so the "
+        "inventory may be missing some packages"
+        for folder, file in sorted(folders.items())
+    ]
+    return tuple(blockers)
 
 
 def merge(

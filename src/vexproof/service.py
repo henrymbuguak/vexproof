@@ -265,12 +265,14 @@ def open_case(
     if not repo.is_dir() or (scanned and scanned != code_digest(repo)):
         raise InvestigationError("the project's code changed since this scan; scan again first")
     packages = [Package.model_validate(p) for p in document.get("packages") or ()]
-    blockers = (document.get("inventory") or {}).get("blockers") or ()
+    inventory = document.get("inventory") or {}
+    blockers = inventory.get("blockers") or ()
+    outside = inventory.get("outside") or ()
     cache = Cache(settings.cache_dir / "http.sqlite3")
     try:
         with make_client(settings.user_agent, settings.http_timeout_s) as client:
             analyzers = _analyzers(settings, JsonHttp(client, cache), client)
-            reach = module_closure(repo, packages, analyzers, blockers)
+            reach = module_closure(repo, packages, analyzers, blockers, outside)
     finally:
         cache.close()
     return InvestigationCase(finding, reach, Learned.from_json(document.get("traces") or {}))
@@ -426,5 +428,6 @@ def _inventory(result: ScanResult) -> dict[str, Any] | None:
         "unresolved": dict(sorted(inventory.unresolved.items())),
         "fallbacks": list(inventory.fallbacks),
         "blockers": list(inventory.blockers),
+        "outside": list(inventory.outside),
         "notes": list(inventory.notes),
     }

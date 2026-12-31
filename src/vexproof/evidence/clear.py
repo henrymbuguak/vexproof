@@ -7,9 +7,10 @@ A model may block a clear but never enable or narrow one (ADR 0020):
 - the model said none of the changed functions matches the advisory: never cleared here, since
   the vulnerable code may lie outside the changed functions.
 
-Never cleared when the fix also changes compiled code in the package (C sources can run without
-any Python module naming them), when module reach has blockers, or when a build or CI command runs
-the package (ADR 0027).
+Not even "never loaded" is said when the project installs code from outside PyPI, which is not read
+(ADR 0032). Never cleared when the fix also changes compiled code in the package (C sources can run
+without any Python module naming them), when module reach has blockers, or when a build or CI
+command runs the package (ADR 0027).
 """
 
 from __future__ import annotations
@@ -58,6 +59,9 @@ def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
     if ran is not None and (ran.named or ran.any_tool or not _used(finding, reach)):
         note = f"{NOT_IMPORTED}: {shown}{NOT_CLEARED}{ran.reason}"
         return _with(finding, notes=(*evidence.notes, note))
+    if reach.outside:  # code nobody read may load it, so not even the claim is made
+        note = f"{NOT_IMPORTED}: {shown}{NOT_CLEARED}{outside_note(reach)}"
+        return _with(finding, notes=(*evidence.notes, note))
     if reach.blockers:
         note = f"{NEVER_LOADED}: {shown}{NOT_CLEARED}{reach.blockers[0]}"
         return _with(finding, notes=(*evidence.notes, note))
@@ -82,6 +86,11 @@ def clear_by_module(  # noqa: PLR0911 - one return per reason not to clear
             "evidence": updated,
         }
     )
+
+
+def outside_note(reach: ModuleReach) -> str:
+    names = ", ".join(reach.outside[:3])
+    return f"the project installs {names} from outside PyPI, and what that loads is unknown"
 
 
 def _used(finding: Finding, reach: ModuleReach) -> bool:

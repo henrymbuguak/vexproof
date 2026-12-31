@@ -32,7 +32,7 @@ import os
 import re
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, astuple, dataclass, field, replace
 from pathlib import Path, PurePosixPath
 
 from packaging.utils import canonicalize_name
@@ -59,8 +59,9 @@ from vexproof.static.project import (
     python_files,
     unread_note,
 )
+from vexproof.static.wrappers import Source, Wrapper, follow_wrappers
 
-_CACHE = "vexproof-modules.v5.json"  # v5: relative and fromlist imports resolved; discovery
+_CACHE = "vexproof-modules.v6.json"  # v6: functions that import the name they are given
 PROJECT = "<project>"
 
 
@@ -81,6 +82,8 @@ class ModuleReach:
     # project files that no import can name (`settings.dist.py`): loaded, but not call-path starts
     project_files: set[str] = field(default_factory=set)
     blockers: list[str] = field(default_factory=list)  # reasons no module may be cleared
+    # packages installed from outside PyPI, whose code was not read: they may load any module
+    outside: tuple[str, ...] = ()
     # entry-point group -> (module, distribution) of each installed plugin in it
     plugins: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     # packages a build or CI command runs (ADR 0027): kept out of the closure, never cleared
@@ -88,6 +91,13 @@ class ModuleReach:
 
     def is_reached(self, module: str) -> bool:
         return module in self.reached
+
+    def loaded_packages(self) -> dict[str, str]:
+        """Each distribution with a reached module -> the first of them, by canonical name."""
+        found: dict[str, str] = {}
+        for module in sorted(self.reached):
+            found.setdefault(str(canonicalize_name(self.modules[module].owner)), module)
+        return found
 
     def why(self, module: str, limit: int = 6) -> str:
         """How `module` is reached, newest step first, e.g. `a (imported by b) <- b (...)`."""
@@ -99,11 +109,12 @@ class ModuleReach:
         return " <- ".join(steps)
 
 
-def _scan_tree(tree: SourceTree) -> dict[str, ModuleImports]:
+def _scan_tree(tree: SourceTree) -> tuple[dict[str, ModuleImports], frozenset[Wrapper]]:
+    """Each module's imports, and the package's functions that import a name they are given."""
     cache = tree.root / _CACHE
     if cache.is_file():
         data = json.loads(cache.read_text(encoding="utf-8"))
-        return {
+        scans = {
             m: ModuleImports(
                 imports=set(v["imports"]),
                 dynamic_literals=set(v["dynamic_literals"]),
@@ -112,35 +123,36 @@ def _scan_tree(tree: SourceTree) -> dict[str, ModuleImports]:
                 parsed=v["parsed"],
                 computed=[ComputedImport(**c) for c in v["computed"]],
                 discovers=v["discovers"],
+                wrapped=[ComputedImport(**c) for c in v["wrapped"]],
             )
-            for m, v in data.items()
+            for m, v in data["modules"].items()
         }
-    scans: dict[str, ModuleImports] = {}
+        return scans, frozenset(Wrapper(*w) for w in data["wrappers"])
+    scans = {}
+    sources: dict[str, Source] = {}
     for module, rel in tree.modules.items():
         if not rel:
             continue
-        scans[module] = scan_source(
-            (tree.root / rel).read_text(encoding="utf-8", errors="replace"),
-            module,
-            is_package=rel.endswith("__init__.py"),
-        )
-    payload = {
+        text = (tree.root / rel).read_text(encoding="utf-8", errors="replace")
+        sources[module] = Source(text, is_package=rel.endswith("__init__.py"))
+        scans[module] = scan_source(text, module, is_package=sources[module].is_package)
+    wrappers = follow_wrappers(sources, scans)
+    modules = {
         m: {
             "imports": sorted(s.imports),
             "dynamic_literals": sorted(s.dynamic_literals),
             "dynamic_computed": s.dynamic_computed,
             "string_refs": sorted(s.string_refs),
             "parsed": s.parsed,
-            "computed": [
-                {"line": c.line, "kind": c.kind, "prefix": c.prefix, "suffix": c.suffix}
-                for c in s.computed
-            ],
+            "computed": [asdict(c) for c in s.computed],
             "discovers": s.discovers,
+            "wrapped": [asdict(c) for c in s.wrapped],
         }
         for m, s in scans.items()
     }
-    write_whole(cache, json.dumps(payload))
-    return scans
+    listed = sorted((astuple(w) for w in wrappers), key=str)
+    write_whole(cache, json.dumps({"modules": modules, "wrappers": listed}))
+    return scans, wrappers
 
 
 def _load(
@@ -152,13 +164,18 @@ def _load(
     reach the model and the report. What it imports is then unknown, so it blocks clears.
     """
     scans: dict[str, ModuleImports] = {}
+    wrappers: dict[str, frozenset[Wrapper]] = {}  # top-level import name -> its functions
     for tree in trees.values():
-        for module, scan in _scan_tree(tree).items():
+        found, importers = _scan_tree(tree)
+        if importers:
+            wrappers |= dict.fromkeys(tree.top_level, importers)
+        for module, scan in found.items():
             rel = tree.modules[module]
             reach.modules[module] = ModuleSource(module, tree.root / rel, tree.dist, rel)
             scans[module] = scan
     computed: list[str] = []
     unread: list[str] = []
+    sources: dict[str, Source] = {}
     for prel, (given, importable) in project_names(python_files(project_root)).items():
         test = is_test_path(prel)
         name = given
@@ -171,11 +188,9 @@ def _load(
             if not test:
                 unread.append(str(prel))
             continue
-        scan = scan_source(
-            path.read_text(encoding="utf-8", errors="replace"),
-            name,
-            is_package=prel.name == "__init__.py",
-        )
+        text = path.read_text(encoding="utf-8", errors="replace")
+        sources[name] = Source(text, is_package=prel.name == "__init__.py")
+        scan = scan_source(text, name, is_package=sources[name].is_package)
         reach.modules[name] = ModuleSource(name, path, PROJECT, str(prel))  # project wins
         scans[name] = scan
         if test:  # known, but only reached if production code imports it
@@ -184,7 +199,16 @@ def _load(
         computed += [f"{prel}:{line}" for line in scan.dynamic_computed]
     if unread:
         reach.blockers.append(unread_note(unread))
+    known = {
+        m: frozenset().union(*(wrappers.get(top, frozenset()) for top in _tops(scans[m])))
+        for m in sources
+    }
+    follow_wrappers(sources, {m: scans[m] for m in sources}, known)
     return scans, computed
+
+
+def _tops(scan: ModuleImports) -> set[str]:
+    return {name.split(".")[0] for name in scan.imports}
 
 
 Seed = tuple[str | None, str]  # a module to add, and why
@@ -270,6 +294,10 @@ def _matching(reach: ModuleReach, scan: ModuleImports, module: str) -> list[str]
     """Modules of the same distribution whose names fit a partly literal computed import, such as
     `__import__(__name__, fromlist=[locale])` in parsedatetime's `pdt_locales`. A library whose
     computed imports were reviewed has an exact rule instead (Pillow loads `_plugins` only)."""
+    wrapped = [c for c in scan.wrapped if "." in c.prefix]  # may name any installed package
+    if wrapped:
+        found = [m for m in reach.modules if any(c.matches(m) for c in wrapped)]
+        return sorted({*found, *_matching(reach, replace(scan, wrapped=[]), module)})
     patterns = [c for c in scan.computed if c.kind == "pattern" and "." in c.prefix]
     owner = reach.modules[module].owner
     if not patterns or owner in COVERED_DYNAMIC_IMPORTS or covered_module(module):
@@ -287,10 +315,13 @@ def module_reachability(
     failures: Mapping[Package, str],
     blockers: Sequence[str] = (),
     needs: Mapping[Package, Iterable[str]] | None = None,
+    *,
+    outside: Sequence[str] = (),
 ) -> ModuleReach:
     """`blockers`: reasons from outside the closure that no clear can rest on it (an incomplete
-    inventory, ADR 0024). `needs`: what each unread package in `failures` says it requires."""
-    reach = ModuleReach(plugins=plugin_modules(trees.values()))
+    inventory, ADR 0024). `needs`: what each unread package in `failures` says it requires.
+    `outside`: packages installed from outside PyPI, which are not read (ADR 0032)."""
+    reach = ModuleReach(plugins=plugin_modules(trees.values()), outside=tuple(outside))
     reach.blockers.extend(blockers)
     reach.built = run_in_build(project_root, trees)
     scans, computed_in_project = _load(project_root, trees, reach)
