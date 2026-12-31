@@ -769,7 +769,7 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Split the held-out evaluation into a run that sees nothing sealed, a mixed list to label, and the scoring (ADR 0030)
 - [x] Choose 25 new projects by a rule frozen first (the dataset's `SELECTION.md`, version 4), and freeze the code as `v1.0.0-rc.2`
 - [x] Evaluate `v1.0.0-rc.2` once on those projects and publish the result unchanged (ADR 0030): target missed, with 3 of 16 checked clears wrong and a "never loaded" bound of 12.4% (`eval/results/v1.0.0-rc.2/`)
-- [ ] Fix the two causes: libraries that wrap Python's import functions (`eventlet`), and packages installed from Git, a URL or a local path
+- [x] Fix the two causes: libraries that wrap Python's import functions (`eventlet`), and packages installed from Git, a URL or a local path (ADR 0032)
 - [ ] Meet the target of ADR 0030 on another set of new projects
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream

@@ -129,7 +129,9 @@ advisories is also labelled reachable.
 `pdfminer.six`. vexproof skips requirements that are Git addresses, URLs or local paths, and did not say so.
 **That gap could also cause a wrong clear.**
 
-Neither gap was listed in the documentation, and every release up to `v1.0.0-rc.2` has both.
+Neither gap was listed in the documentation, and every release up to `v1.0.0-rc.2` has both. Both are
+fixed after it ([ADR 0032](adr/0032-code-that-vexproof-did-not-follow.md)). The figures above stay as published: only another set of
+new projects can test the fixes.
 
 **What to keep in mind.** One sealed workload left part of its application unexercised, so the claims on that project were
 tested less. Only 422 alerts have labels: every clear and every "never loaded" claim, mixed with as many others. So
