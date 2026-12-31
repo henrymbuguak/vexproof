@@ -5,15 +5,21 @@ Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon v
 
 ## Unreleased
 
-### Known problems
+### Fixed
 
-- **A clear of `dnspython` can be wrong if `eventlet` is installed.** `eventlet` loads it through a helper that vexproof does
-  not follow. The held-out evaluation of `v1.0.0-rc.2` found it: 3 of 16 checked clears were wrong
-  ([results](docs/benchmark.md#held-out-results)).
-- **Packages installed from a Git address, a URL or a local path are skipped without a warning,** so a package that
-  only they load can be cleared by mistake. In the same evaluation this made two "never loaded" claims wrong.
+Both gaps caused wrong claims in the held-out evaluation of `v1.0.0-rc.2`
+([results](docs/benchmark.md#held-out-results)), and every release so far has them. **Check the clears you have approved**
+if either applies to your project ([ADR 0032](docs/adr/0032-code-that-vexproof-did-not-follow.md)).
 
-  Every release so far has both. **Check the clears you have approved** if either applies to your project.
+- **A clear of `dnspython` could be wrong if `eventlet` is installed.** `eventlet` loads it through a function of its own.
+  vexproof now follows functions and classes that import a name they are given, and records what their calls name.
+- **Packages installed from a Git address, a URL or a local path were skipped without a warning.** vexproof now names them,
+  clears nothing in such a project, and no longer says there that a module is never loaded.
+- **A package could be cleared although vexproof knew that one of its modules can load.** Such a clear is no longer made.
+
+On the 67 projects used so far, no clear or "never loaded" claim that a run could check is wrong. That is **not** a
+held-out result: the fixes were written after reading those runs. On the 42 earlier projects 41 clears are given up, none
+known to be wrong. On the six tuning projects no verdict changes.
 
 ### Measured
 

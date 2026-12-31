@@ -120,6 +120,7 @@ def test_scan_runs_the_select_stage(
         findings: Sequence[Finding],
         a: Analyzers,
         blockers: Sequence[str] = (),
+        **_: object,
     ) -> tuple[Finding, ...]:
         return (_variant("GHSA-pick"),)
 
@@ -172,7 +173,7 @@ def test_cli_scan_with_model(
     monkeypatch.setenv("VEXPROOF_EPSS_URL", EPSS)
     monkeypatch.setenv("VEXPROOF_PRICE_INPUT_PER_M", "1")
     monkeypatch.setenv("VEXPROOF_PRICE_OUTPUT_PER_M", "2")
-    monkeypatch.setattr("vexproof.pipeline.analyze", lambda *a: (_variant("GHSA-pick"),))
+    monkeypatch.setattr("vexproof.pipeline.analyze", lambda *a, **_: (_variant("GHSA-pick"),))
     _skip_prove(monkeypatch)
     out = tmp_path / "findings.json"
     result = runner.invoke(
@@ -303,7 +304,7 @@ def test_local_server_works_without_a_key(
     monkeypatch.setenv("VEXPROOF_OSV_URL", OSV)
     monkeypatch.setenv("VEXPROOF_KEV_URL", KEV)
     monkeypatch.setenv("VEXPROOF_EPSS_URL", EPSS)
-    monkeypatch.setattr("vexproof.pipeline.analyze", lambda *a: (_variant("GHSA-pick"),))
+    monkeypatch.setattr("vexproof.pipeline.analyze", lambda *a, **_: (_variant("GHSA-pick"),))
     _skip_prove(monkeypatch)
     out = tmp_path / "findings.json"
     scanned = runner.invoke(

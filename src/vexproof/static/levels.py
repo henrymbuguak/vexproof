@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from packaging.utils import canonicalize_name
+
 from vexproof.domain import Package
 from vexproof.sources.tree import SourceTree
 from vexproof.static.build import RunInBuild
@@ -26,6 +28,8 @@ def level0(
     trees: Mapping[Package, SourceTree],
     failures: Mapping[Package, str],
     built: Mapping[Package, RunInBuild] | None = None,
+    *,
+    loaded: Mapping[str, str] | None = None,
 ) -> Level0:
     """Decide whether `package` can be cleared without looking at any vulnerable function.
 
@@ -35,11 +39,16 @@ def level0(
     Nor may a command run it, in a build, in CI or from the project's code (`built`, ADRs 0027 and
     0029). What a tool there only imports does
     not count for a package that tests import: being used by tests is what that clear says.
+    `loaded` names a module of each package that the module closure reaches, by a string or a rule
+    that the package closure does not follow (`modules.py`, ADR 0032).
     """
     if package in reach.production:
         return Level0(
             cleared=False, notes=("imported by production code (directly or indirectly)",)
         )
+    module = (loaded or {}).get(str(canonicalize_name(package.name)))
+    if module is not None:
+        return Level0(cleared=False, notes=(f"your code can load {module} without importing it",))
     ran = (built or {}).get(package)
     if ran is not None and (ran.named or ran.any_tool or package not in reach.test_only):
         return Level0(

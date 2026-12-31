@@ -7,8 +7,9 @@ every `.txt` under `requirements/`), follows `-r` and `--requirement` includes t
 the repository, and keeps only exact pins (`name==1.2.3`): a range is not an installed version,
 so it is counted as unpinned and reported, never guessed.
 
-Not followed: `-c` constraint files (they limit versions, they install nothing), editable
-installs, URLs and paths. Environment markers are evaluated for CPython 3 on Linux.
+Not followed: `-c` constraint files (they limit versions, they install nothing). What a line
+installs from a URL or a path is not on an index, so it is named and not read (`outside.py`).
+Environment markers are evaluated for CPython 3 on Linux.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from packaging.markers import default_environment
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
+from vexproof.ingest.outside import folder_in, outside_name
+
 ROOT_GLOBS = (
     "requirements.txt",
     "requirements-*.txt",
@@ -28,7 +31,7 @@ ROOT_GLOBS = (
     "requirements/**/*.txt",
 )
 _INCLUDE = ("-r", "--requirement")
-_ENVIRONMENT: dict[str, str] = {
+ENVIRONMENT: dict[str, str] = {
     **{k: str(v) for k, v in default_environment().items()},
     "sys_platform": "linux",
     "platform_system": "Linux",
@@ -47,6 +50,20 @@ class RequirementsRead:
     # Each file no other file includes, with every requirement line it installs (its includes'
     # too), markers kept: what `pip install -r <file>` resolves (ADR 0024).
     roots: dict[str, list[str]] = field(default_factory=dict)
+
+    outside: dict[str, str] = field(default_factory=dict)  # package not on an index -> file
+    folders: dict[str, str] = field(default_factory=dict)  # folder of the repository -> file
+
+    def not_indexed(self, repo: Path, line: str, file: str) -> bool:
+        """Note what `line` installs from a folder of the repository, or from outside an index."""
+        folder = folder_in(repo, line)
+        if folder:
+            self.folders.setdefault(folder, file)
+            return True
+        name = outside_name(line, ENVIRONMENT)
+        if name:
+            self.outside.setdefault(name, file)
+        return name is not None
 
     @property
     def names(self) -> frozenset[str]:
@@ -110,20 +127,19 @@ def read_requirements(repo: Path) -> RequirementsRead:
             if target is not None:
                 visit(path.parent / target, lines, (*stack, path))
                 continue
-            if line.startswith(("-", ".", "/")) or "://" in line or line.startswith("git+"):
-                continue  # other options, editable installs, URLs and paths
+            if read.not_indexed(repo, line, rel):
+                continue
+            if line.startswith(("-", ".", "/")) or "://" in line:
+                continue  # other options, the project itself, another platform's file
             spec = line.split(" --", 1)[0].strip()  # per-requirement options such as --hash
             try:
                 requirement = Requirement(spec)
             except InvalidRequirement:
                 continue
-            if not requirement.url:
-                lines.append(spec)
+            lines.append(spec)
             if not first:
                 continue
-            if requirement.url or (
-                requirement.marker and not requirement.marker.evaluate(_ENVIRONMENT)
-            ):
+            if requirement.marker and not requirement.marker.evaluate(ENVIRONMENT):
                 continue
             name = str(canonicalize_name(requirement.name))
             version = _pin(requirement)

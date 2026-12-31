@@ -47,7 +47,7 @@ class ComputedImport:
 
 
 _DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$")
-_DYNAMIC = frozenset({"import_module", "__import__", "import_string"})
+DYNAMIC = frozenset({"import_module", "__import__", "import_string"})
 _MAX_STRING_REF = 200
 # Fallback for files that do not parse as Python 3 (e.g. Python 2 code in old packages).
 _IMPORT_LINE = re.compile(
@@ -66,6 +66,8 @@ class ModuleImports:
     parsed: bool = True
     computed: list[ComputedImport] = field(default_factory=list)  # one per dynamic_computed line
     discovers: bool = False  # lists packages, directories or entry points (ADR 0022)
+    # partly literal names passed to a function that imports them (`wrappers.py`, ADR 0032)
+    wrapped: list[ComputedImport] = field(default_factory=list)
 
     def merge(self, other: ModuleImports) -> None:
         self.imports |= other.imports
@@ -74,6 +76,7 @@ class ModuleImports:
         self.string_refs |= other.string_refs
         self.computed += other.computed
         self.discovers = self.discovers or other.discovers
+        self.wrapped += other.wrapped
 
 
 # `%` conversions and `str.format` fields: where a formatted name's variable parts are
@@ -91,7 +94,7 @@ _DISCOVERY = frozenset(
 )  # fmt: skip
 
 
-def _literal(node: ast.expr, module: str | None, is_package: bool) -> str | None:
+def literal(node: ast.expr, module: str | None, is_package: bool) -> str | None:
     """The text of a string constant, or of `__name__` / `__package__`, which scanning knows."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
@@ -131,7 +134,7 @@ def _add_parts(node: ast.expr, module: str | None, is_package: bool) -> list[str
         return _add_parts(node.left, module, is_package) + _add_parts(
             node.right, module, is_package
         )
-    return [_literal(node, module, is_package)]
+    return [literal(node, module, is_package)]
 
 
 def classify(
@@ -140,9 +143,9 @@ def classify(
     """What a computed import's name argument is made of (see `ComputedImport`)."""
     ends: tuple[str, str] | None = None
     passed_in = isinstance(node, (ast.Name, ast.Attribute, ast.Subscript)) or (
-        isinstance(node, ast.Call) and _call_name(node) not in {"format", "join"}
+        isinstance(node, ast.Call) and call_name(node) not in {"format", "join"}
     )
-    if passed_in and _literal(node, module, is_package) is None:
+    if passed_in and literal(node, module, is_package) is None:
         return ComputedImport(line, "plain")
     if isinstance(node, ast.JoinedStr):
         parts: list[str | None] = []
@@ -150,18 +153,18 @@ def classify(
             if isinstance(value, ast.Constant) and isinstance(value.value, str):
                 parts.append(value.value)
             elif isinstance(value, ast.FormattedValue) and not value.format_spec:
-                parts.append(_literal(value.value, module, is_package))
+                parts.append(literal(value.value, module, is_package))
             else:
                 parts.append(None)
         ends = _ends(parts)
     elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         ends = _ends(_add_parts(node, module, is_package))
     elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
-        text = _literal(node.left, module, is_package)
+        text = literal(node.left, module, is_package)
         ends = _template(text, _PERCENT) if text is not None else None
-    elif isinstance(node, ast.Call) and _call_name(node) == "format":
+    elif isinstance(node, ast.Call) and call_name(node) == "format":
         owner = node.func.value if isinstance(node.func, ast.Attribute) else None
-        text = _literal(owner, module, is_package) if owner is not None else None
+        text = literal(owner, module, is_package) if owner is not None else None
         ends = _template(text, _BRACES) if text is not None else None
     if ends is None or not any(ends):
         return ComputedImport(line, "opaque")
@@ -184,7 +187,7 @@ def _join(base: str, name: str | None) -> str:
     return ".".join(p for p in (base, name or "") if p)
 
 
-def _call_name(node: ast.Call) -> str | None:
+def call_name(node: ast.Call) -> str | None:
     if isinstance(node.func, ast.Name):
         return node.func.id
     if isinstance(node.func, ast.Attribute):
@@ -214,7 +217,7 @@ def scan_source(text: str, module: str | None = None, *, is_package: bool = Fals
             if target:
                 found.imports.add(target)
             found.imports |= {_join(target, a.name) for a in node.names if a.name != "*"}
-        elif isinstance(node, ast.Call) and _call_name(node) in _DYNAMIC and node.args:
+        elif isinstance(node, ast.Call) and call_name(node) in DYNAMIC and node.args:
             _dynamic(node, module, is_package, found)
         elif isinstance(node, ast.Call) and _discovers(node):
             found.discovers = True
@@ -226,7 +229,7 @@ def scan_source(text: str, module: str | None = None, *, is_package: bool = Fals
 
 
 def _discovers(node: ast.Call) -> bool:
-    name = _call_name(node)
+    name = call_name(node)
     if name == "walk":
         func = node.func
         return (
@@ -243,7 +246,7 @@ def _argument(node: ast.Call, position: int, keyword: str) -> ast.expr | None:
     return next((k.value for k in node.keywords if k.arg == keyword), None)
 
 
-def _relative(name: str, package: str) -> str | None:
+def relative(name: str, package: str) -> str | None:
     """`.sub` against `pkg.mod` -> `pkg.mod.sub`, as importlib resolves it; None if it cannot."""
     level = len(name) - len(name.lstrip("."))
     rest = name[level:]
@@ -264,18 +267,18 @@ def _dynamic(node: ast.Call, module: str | None, is_package: bool, found: Module
     """
     first = node.args[0]
     line = node.lineno
-    text = _literal(first, module, is_package)
-    function = _call_name(node)
+    text = literal(first, module, is_package)
+    function = call_name(node)
 
     def computed(found_import: ComputedImport) -> None:
         found.dynamic_computed.append(line)
         found.computed.append(found_import)
 
     package_node = _argument(node, 1, "package") if function == "import_module" else None
-    package = _literal(package_node, module, is_package) if package_node is not None else None
+    package = literal(package_node, module, is_package) if package_node is not None else None
     if text is not None:
         if text.startswith("."):
-            resolved = _relative(text, package) if package is not None else None
+            resolved = relative(text, package) if package is not None else None
             if resolved is not None:
                 found.dynamic_literals.add(resolved)
             elif text.strip("."):  # relative to a package passed in: it ends with this name
@@ -287,15 +290,15 @@ def _dynamic(node: ast.Call, module: str | None, is_package: bool, found: Module
         fromlist = _argument(node, 3, "fromlist") if function == "__import__" else None
         if fromlist is not None:
             entries = fromlist.elts if isinstance(fromlist, (ast.List, ast.Tuple)) else None
-            literal = [_literal(e, module, is_package) for e in entries or ()]
-            if entries is not None and all(v is not None for v in literal):
-                found.dynamic_literals |= {f"{text}.{v}" for v in literal if v and v != "*"}
+            names = [literal(e, module, is_package) for e in entries or ()]
+            if entries is not None and all(v is not None for v in names):
+                found.dynamic_literals |= {f"{text}.{v}" for v in names if v and v != "*"}
             else:
                 computed(ComputedImport(line, "pattern", prefix=f"{text}."))
         return
     kind = classify(first, line, module, is_package=is_package)
     if kind.kind == "pattern" and kind.prefix.startswith("."):
-        resolved = _relative(kind.prefix + "x", package) if package is not None else None
+        resolved = relative(kind.prefix + "x", package) if package is not None else None
         if resolved is not None:  # the relative prefix, resolved, then the variable part
             kind = ComputedImport(line, "pattern", prefix=resolved[:-1], suffix=kind.suffix)
         elif kind.suffix:

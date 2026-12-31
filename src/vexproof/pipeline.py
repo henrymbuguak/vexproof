@@ -32,13 +32,14 @@ from vexproof.evidence.clear import MODULE_NOT_LOADED, clear_by_module
 from vexproof.evidence.paths import registry_edges
 from vexproof.evidence.trace import PROMPT_VERSION as TRACE_PROMPT
 from vexproof.evidence.trace import Learned, Tracer, TraceRecord
-from vexproof.ingest.deploy_installs import deploy_requirements, installs_itself
+from vexproof.ingest.deploy_installs import deploy_outside, deploy_requirements, installs_itself
 from vexproof.ingest.direct import direct_dependency_names
 from vexproof.ingest.inventory import (
     Inventory,
     add_own,
     merge,
     not_locked,
+    not_read,
     resolve_roots,
     without_ranges,
 )
@@ -147,10 +148,14 @@ def collect_inventory(
     listed, dropped = without_ranges(listed)
     read = read_requirements(repo)
     locked = read_lockfiles(repo)
+    outside = {**read.outside, **locked.outside, **deploy_outside(repo)}
     if index is None:
         _warn_unpinned(listed, read)
         return Inventory(
-            merge(listed, read, direct, locked=locked.packages), notes=(*locked.notes, *dropped)
+            merge(listed, read, direct, locked=locked.packages),
+            blockers=not_read(outside, read.folders),
+            outside=tuple(sorted(outside)),
+            notes=(*locked.notes, *dropped),
         )
     cutoff = commit_cutoff(repo)
     python = project_python(repo, cutoff)
@@ -162,6 +167,7 @@ def collect_inventory(
         if locked.files
         else own_requirements(repo, (latest.major, latest.minor), extras, nested=not read.roots)
     )
+    names = tuple(sorted({*outside, *(name for o in declared for name in o.outside)}))
     own = add_own(read, deploy, declared, needed=itself or not read.roots)
     to_resolve, deploy = own.read, own.deploy
     if locked.files:  # the lock is the record; only what it does not name is resolved
@@ -169,7 +175,8 @@ def collect_inventory(
     roots = resolve_roots(to_resolve, deploy, index=index, python=python, cutoff=cutoff)
     return Inventory(
         merge(listed, read, direct | own.names, roots.packages, locked.packages),
-        blockers=(*own.blockers, *roots.blockers),
+        blockers=(*not_read(names, read.folders), *own.blockers, *roots.blockers),
+        outside=names,
         python=str(python),
         cutoff=cutoff.isoformat(),
         unresolved=roots.unresolved,
@@ -232,14 +239,26 @@ def analyze(
     findings: Sequence[Finding],
     analyzers: Analyzers,
     blockers: Sequence[str] = (),
+    *,
+    reach: ModuleReach | None = None,
 ) -> tuple[Finding, ...]:
-    """Attach evidence to every finding: Level 0 clears, otherwise a fix-commit shortlist."""
+    """Attach evidence to every finding: Level 0 clears, otherwise a fix-commit shortlist.
+
+    `reach` knows of more ways to load a module than the package closure does, so a package with
+    a module in it is not cleared here (ADR 0032).
+    """
     trees, failures = analyzers.store.get_many(packages, workers=analyzers.workers)
-    reach = reachability(
+    packaged = reachability(
         scan_project(repo), trees, failures, deploy_packages(repo, trees), blockers
     )
+    if reach is None:
+        reach = module_closure(repo, packages, analyzers, blockers)
+    loaded = reach.loaded_packages()
     built = run_in_build(repo, trees)
-    decisions = {f.package: level0(f.package, reach, trees, failures, built) for f in findings}
+    decisions = {
+        p: level0(p, packaged, trees, failures, built, loaded=loaded)
+        for p in {f.package for f in findings}
+    }
     pending = [f for f in findings if not decisions[f.package].cleared]
     if isinstance(analyzers.fetcher, GitFixFetcher):
         analyzers.fetcher.prefetch({c for f in pending for c in f.advisory.fix_commits})
@@ -341,10 +360,11 @@ def module_closure(
     packages: Sequence[Package],
     analyzers: Analyzers,
     blockers: Sequence[str] = (),
+    outside: Sequence[str] = (),
 ) -> ModuleReach:
     trees, failures = analyzers.store.get_many(packages, workers=analyzers.workers)
     needs = {package: analyzers.store.requires(package) for package in failures}
-    return module_reachability(repo, trees, failures, blockers, needs)
+    return module_reachability(repo, trees, failures, blockers, needs, outside=outside)
 
 
 def prove(
@@ -513,10 +533,12 @@ def scan(
     timings["intel"] = time.perf_counter() - started
     log.info("intel_done", findings=len(findings), kev=sum(f.signals.in_kev for f in findings))
 
+    reach: ModuleReach | None = None
     if analyzers is not None and findings:
         tell("analyze")
         started = time.perf_counter()
-        findings = analyze(repo, packages, findings, analyzers, inventory.blockers)
+        reach = module_closure(repo, packages, analyzers, inventory.blockers, inventory.outside)
+        findings = analyze(repo, packages, findings, analyzers, inventory.blockers, reach=reach)
         timings["analyze"] = time.perf_counter() - started
         log.info("analyze_done", **level_counts(findings))
 
@@ -530,10 +552,9 @@ def scan(
     closure: ModuleClosure | None = None
     traces: list[TraceRecord] = []
     learned: list[Learned] = []
-    if analyzers is not None and findings:
+    if analyzers is not None and reach is not None:
         tell("prove")
         started = time.perf_counter()
-        reach = module_closure(repo, packages, analyzers, inventory.blockers)
         closure = ModuleClosure.of(reach)
         findings = prove(
             repo,

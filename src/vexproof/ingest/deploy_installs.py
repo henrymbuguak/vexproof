@@ -4,8 +4,8 @@ A deployment often installs more than its requirements files list: a server
 (`RUN pip install gunicorn`), a tool (`pip install pipenv`). Those packages are installed and
 run, so they belong in the inventory. This reads `pip install` commands from Dockerfile `RUN`
 instructions, shell scripts and Procfile lines, and keeps the requirement arguments: names
-with or without versions. Requirements files (`-r`), editable installs, paths and URLs are left
-out: requirements files are read on their own, and the rest is not a PyPI package.
+with or without versions. Requirements files (`-r`) are read on their own. A path is often a
+wheel built from them, so it is left out; a Git address or URL is named (`outside.py`).
 """
 
 from __future__ import annotations
@@ -17,6 +17,9 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from packaging.requirements import InvalidRequirement, Requirement
+
+from vexproof.ingest.outside import outside_name
+from vexproof.ingest.requirements import ENVIRONMENT
 
 MAX_FILE_BYTES = 2_000_000
 _SKIP_DIRS = frozenset(
@@ -54,6 +57,19 @@ def deploy_requirements(repo: Path) -> dict[str, list[str]]:
         reqs = [r for command in _commands(path, text) for r in _requirements(command)]
         if reqs:
             found[path.relative_to(repo).as_posix()] = reqs
+    return found
+
+
+def deploy_outside(repo: Path) -> dict[str, str]:
+    """{package a `pip install` takes from a Git address or a URL: the file that does}."""
+    found: dict[str, str] = {}
+    for path in _deploy_files(repo):
+        for command in _commands(path, path.read_text(encoding="utf-8", errors="replace")):
+            for word in _words(command, editable=True):
+                if ("://" in word or word.startswith("git+")) and (
+                    name := outside_name(word, ENVIRONMENT)
+                ):
+                    found.setdefault(name, path.relative_to(repo).as_posix())
     return found
 
 
@@ -105,7 +121,8 @@ def _commands(path: Path, text: str) -> list[str]:
     return [line for line in lines if not line.startswith("#")]
 
 
-def _requirements(command: str) -> list[str]:
+def _words(command: str, *, editable: bool = False) -> list[str]:
+    """What each `pip install` in the command is given to install; `-e`'s value if asked."""
     found: list[str] = []
     for match in _PIP.finditer(command):
         rest = command[match.end() :]
@@ -120,14 +137,21 @@ def _requirements(command: str) -> list[str]:
                 skip = False
                 continue
             if word.startswith("-"):
-                skip = word in _VALUED
+                skip = word in _VALUED and not (editable and word in {"-e", "--editable"})
                 continue
-            if word.startswith((".", "/", "$", "~")) or "://" in word or word.startswith("git+"):
-                continue
-            try:
-                requirement = Requirement(word)
-            except InvalidRequirement:
-                continue
-            if not requirement.url:
-                found.append(word)
+            found.append(word)
+    return found
+
+
+def _requirements(command: str) -> list[str]:
+    found: list[str] = []
+    for word in _words(command):
+        if word.startswith((".", "/", "$", "~")) or "://" in word or word.startswith("git+"):
+            continue
+        try:
+            requirement = Requirement(word)
+        except InvalidRequirement:
+            continue
+        if not requirement.url:
+            found.append(word)
     return found
