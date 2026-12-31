@@ -67,7 +67,7 @@ vexproof moves to Claude and gains an agent that investigates the alerts it curr
 | Metric | Today | Target |
 | --- | --- | --- |
 | Open-alert rate | 74% | Under 60% overall; picked-but-no-path group halved |
-| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged up to `v1.0.0-rc.2`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); **86.5% on 25 held-out projects chosen by rule** (`v1.0.0-rc.1`, 30 December: 7 checked clears in 3 groups, 4 of them wrong) | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
+| False-clear rate, approximate 95% upper bound assuming independent groups | 12.2% from 23 tuning groups (`vexproof bench` on `v0.3.0`, 24 December, and unchanged up to `v1.0.0-rc.2`: 35 clears, none contradicted by a production-shaped run or labelled reachable; 11.7% from 24 groups before the inventory became the installed set); **86.5% on held-out projects chosen by rule, twice** (`v1.0.0-rc.1`, 30 December: 7 checked clears in 3 groups, 4 of them wrong; `v1.0.0-rc.2`, 31 December, on 25 others: 16 in 3 groups, 3 of them wrong) | Held-out per-group bound from rule-chosen projects, published unchanged at `v1.0.0` as the headline; tuning-set bound beside it and labelled as such; below 2% (about 150 held-out groups) stays the long-run goal (Phase 1a, "False-clear target") |
 | Vulnerable-function pick accuracy | 22 of 22 on 14 labels | Reported on 100+ labels with interval |
 | Injection attacks causing a wrong clear | 0 of 28 attacks, three runs, three pairs of models | 0 across the attack suite |
 | Cost per alert | $0.95 and $3.61 per scan, untiered | Reported per tier, with caching on and off |
@@ -90,7 +90,7 @@ vexproof already has the right trust model; what it lacks is reach, evidence and
 | --- | --- | --- |
 | Most alerts stay open | 172 of 231 open | Agent loop |
 | Accuracy rests on a tiny sample | 14 hand labels, two Django projects | Evaluation plan |
-| The false-clear claim is weak | 23 tuning groups bound the rate below 12.2%, but on held-out projects 4 of 7 checked clears were wrong, a bound of 86.5% | Evaluation plan |
+| The false-clear claim is weak | 23 tuning groups bound the rate below 12.2%, but on held-out projects 4 of 7 checked clears were wrong, and 3 of 16 on a second set, both a bound of 86.5% | Evaluation plan |
 | A wrong pick with a real quote can pass | The verifier checks grounding, not meaning | Agent loop, verifier contract |
 | No tool use, no MCP, no Claude | The model only picks among candidates | Provider layer, MCP server |
 | Untrusted text reaches the model untested | Advisories and commits are attacker-writable | Security and threat model |
@@ -768,7 +768,9 @@ Acceptance: zero wrong clears and zero out-of-policy tool calls; results publish
 - [x] Find why the scans missed modules that runs loaded, and fix the general causes (ADR 0031)
 - [x] Split the held-out evaluation into a run that sees nothing sealed, a mixed list to label, and the scoring (ADR 0030)
 - [x] Choose 25 new projects by a rule frozen first (the dataset's `SELECTION.md`, version 4), and freeze the code as `v1.0.0-rc.2`
-- [ ] Evaluate `v1.0.0-rc.2` once on those projects and publish the result unchanged (ADR 0030)
+- [x] Evaluate `v1.0.0-rc.2` once on those projects and publish the result unchanged (ADR 0030): target missed, with 3 of 16 checked clears wrong and a "never loaded" bound of 12.4% (`eval/results/v1.0.0-rc.2/`)
+- [ ] Fix the two causes: libraries that wrap Python's import functions (`eventlet`), and packages installed from Git, a URL or a local path
+- [ ] Meet the target of ADR 0030 on another set of new projects
 - [ ] Record the demo and publish the first two write-ups
 - [ ] Submit function-level data for a handful of advisories upstream
 
@@ -896,7 +898,7 @@ The work stays in [henrymbuguak/vexproof](https://github.com/henrymbuguak/vexpro
 | `v1.0.0-rc.1` | Frozen for the held-out evaluation | 30 Dec 2026, during Phase 5 |
 | `v0.6.0` | The causes found by the held-out evaluation, fixed | 30 Dec 2026, during Phase 5 |
 | `v1.0.0-rc.2` | Frozen for the evaluation on 25 new projects | 30 Dec 2026, during Phase 5 |
-| `v1.0.0` | The held-out target of [ADR 0030](adr/0030-what-v1-has-to-show.md), met on 25 projects not seen before | Not dated |
+| `v1.0.0` | The held-out target of [ADR 0030](adr/0030-what-v1-has-to-show.md), met on projects not seen before. `v1.0.0-rc.2` missed it | Not dated |
 
 Release tags go on `develop`; `main` never moves. Each release gets a changelog entry and a results file under `eval/results/`, named by commit as the existing ones are.
 

@@ -18,11 +18,11 @@ vexproof reads a Python project and its dependency alerts, and sorts the alerts 
 It never runs the project's code. A model is optional, and no clear ever depends on one.
 
 > [!WARNING]
-> **On projects it had never seen, 4 of the 7 clears that could be checked were wrong** (30 December 2026,
-> [the result](#how-well-it-works)). The project ran the tool `black` as a command from its own Python code,
-> which vexproof did not notice. That cause is fixed in `v0.6.0`, which has not been measured
-> on new projects. Before you approve a clear, search your code for the package's name, above all if the package is
-> a command-line tool.
+> **On projects it had never seen, some of vexproof's clears were wrong, twice** ([the results](#how-well-it-works)). In the
+> second evaluation (31 December 2026), 3 of 16 checked clears were wrong, and it missed the target set for
+> `v1.0.0`. Two gaps are open in every release so far: vexproof does not see that `eventlet` loads `dnspython`, and it
+> skips packages installed straight from Git, without saying so. Before you approve a clear, search your code and
+> your requirements for the package's name, and check what else could load it.
 
 ![The web app showing a verified call path from the shop's admin code to Pillow's vulnerable IcoFile.frame](docs/images/call-path.png)
 
@@ -105,26 +105,30 @@ and the separation [was not complete](docs/benchmark.md#how-separate-the-two-sid
 
 ### On projects it had never seen
 
-This is the figure that matters most. 25 projects were chosen by a fixed rule, and `v1.0.0-rc.1` was scored on
-them once, by [rules published in advance](docs/adr/0028-evaluation-rules.md):
+These are the figures that matter most. Twice, 25 projects were chosen by a fixed rule and vexproof was scored on them
+once, by rules published in advance ([first](docs/adr/0028-evaluation-rules.md),
+[second](docs/adr/0030-what-v1-has-to-show.md)). The second time used 25 other projects:
 
-| On 4,003 alerts, 25 projects | Result |
-| --- | --- |
-| Cleared, and checked by a run | 7, in 3 independent groups |
-| **Clears found wrong** | **4**, all of `black` in one project |
-| **Approximate 95% upper bound on the rate, per group** | **86.5%** |
-| Cleared, but not checked: no run installed that package version | 25 |
+| | `v1.0.0-rc.1`, 30 December | `v1.0.0-rc.2`, 31 December |
+| --- | --- | --- |
+| Alerts | 4,003 | 4,219 |
+| Cleared, and checked by a run | 7, in 3 independent groups | 16, in 3 independent groups |
+| **Clears found wrong** | **4**, all of `black` in one project | **3**, all of `dnspython` in one project |
+| **Approximate 95% upper bound on the rate, per group** | **86.5%** | **86.5%** |
+| Cleared, but not checked: no run installed that package version | 25 | 0 |
+| "Never loaded" claims on open alerts, found wrong | 20 of 229 | 4 of 118 |
+| Upper bound on those claims, per group | 17.2% | **12.4%** (the target was below 10%) |
 
+- **`v1.0.0` is not released.** It needed no wrong clear and a bound below 10%, and missed both.
 - **vexproof clears very little on unseen code, and some of it was wrong.** With only 3 groups the bound
   says little beyond that.
-- **The cause is fixed in `v0.6.0`.** The project runs `black` as a command from its own Python code, and
-  `v1.0.0-rc.1` looked only for imports, start commands, Dockerfiles and CI files. The figures above stay as
-  they are: a fix written after seeing them says nothing about the next unseen project.
-- **Reachable verdicts were not measured here.** That part needs a paid model run, which was planned and then
-  skipped because of its cost, after this result was known.
-- 11 more projects, picked by hand, had no clear that could be checked.
+- **The causes are known.** `v0.6.0` fixed the first one: a project that runs `black` as a command from its own Python
+  code. The two behind the second result are [not fixed yet](#limitations). A fix never changes these figures,
+  because it says nothing about the next unseen project.
+- **Reachable verdicts were not measured here.** That needs a paid model run.
 
-The full record is in [eval/results/v1.0.0-rc.1/held-out-run.md](eval/results/v1.0.0-rc.1/held-out-run.md).
+The full records are in [eval/results/v1.0.0-rc.1](eval/results/v1.0.0-rc.1/held-out-run.md) and
+[eval/results/v1.0.0-rc.2](eval/results/v1.0.0-rc.2/held-out-run.md).
 
 ### On the projects it was built with
 
@@ -476,14 +480,20 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
 
 ## Limitations
 
-- **Clears can be wrong.** On unseen projects 4 of 7 were ([figures](#how-well-it-works)).
+- **Clears can be wrong.** On unseen projects 4 of 7 were, and then 3 of 16 ([figures](#how-well-it-works)).
+- **`eventlet` loads `dnspython` unseen.** It does so through a helper of its own, `import_patched("dns")`, which vexproof
+  does not follow. This caused the three wrong clears of the second evaluation. If you have `eventlet` installed, do
+  not approve a clear of `dnspython`.
+- **Packages installed from a Git address, a URL or a local path are left out, without a warning.** vexproof does not
+  see what a requirement such as `git+https://...` loads, so it can wrongly clear another package, or say that it is
+  never loaded.
 - **Commands that Python code runs are read from `v0.6.0` on.** Up to `v1.0.0-rc.1`, code that
   calls `subprocess.run("black .")` did not count as use of `black`, which caused the four wrong clears
   ([ADR 0029](docs/adr/0029-programs-that-python-code-starts-are-use.md)). A program that an installed package
   starts from its own code is still not seen.
 - **Python only**, for packages from PyPI. vexproof scans local directories and public GitHub
   repositories.
-- **Most real projects clear little.** The 25 unseen projects had 32 clears among 4,003 alerts, on 3 of the
+- **Most real projects clear little.** The 50 unseen projects had 48 clears among 8,222 alerts, on 6 of the
   projects. Of 12 other projects outside the benchmark, 11 had no clear at all
   ([results](eval/results/outside-scans.md)). Code they reach loads modules by a name that is worked out
   while the program runs, so vexproof cannot rule anything out.
@@ -511,11 +521,11 @@ moves alerts between *fix now* and *fix soon*. It never changes a verdict
   invent a call path, and it cannot clear an alert. What was tested and what is still open is in the
   [threat model](docs/design.md#security-and-threat-model).
 
-## Status (30 December 2026)
+## Status (31 December 2026)
 
 The latest release is [`v0.6.0`](https://github.com/henrymbuguak/vexproof/releases/tag/v0.6.0).
-`v1.0.0-rc.1` came before it, and is the version that the held-out evaluation measured. `v1.0.0-rc.2` is the version
-frozen for the next one, on 25 new projects, which has not run yet. The upgrade from the hackathon
+`v1.0.0-rc.1` and `v1.0.0-rc.2` are the versions that the two held-out evaluations measured. Neither result supports a
+`v1.0.0`. The upgrade from the hackathon
 version follows [docs/design.md](docs/design.md) and ADRs 0013 to 0031.
 
 | Phase | Status |
@@ -526,7 +536,7 @@ version follows [docs/design.md](docs/design.md) and ADRs 0013 to 0031.
 | 2: Agent loop with cached tool calls | **Released as [`v0.3.0`](CHANGELOG.md)** (24 December, with Phase 1). The inventory is the full installed set, so no advisory labelled reachable on the tuning set goes unraised (35 did before); path review runs on native tool calls, which cut its cost on the shop from $1.06 to $0.29; reachable verdicts confirmed by the labels rose from 110 to 138, and misses with a verified pick halved from 56 to 28, while false alarms went from 45 to 47 ([results](eval/results/tuning-1f34257.md)) |
 | 3: MCP server and Claude Code integration | **Released as [`v0.4.0`](CHANGELOG.md)** (25 December). Exports list a clear as `not_affected` only once a person approves it ([ADR 0017](docs/adr/0017-mcp-read-propose-human-approval.md)); an MCP server and a [Claude Code plugin](#8-use-it-from-claude-code-optional) scan, explain and draft clears but cannot approve them. In a [live test on a real repository](eval/results/phase3-live-jazzband-953067d.md) the route worked, and none of five model investigations proved a path |
 | 4: Prompt-injection test suite | **Released as [`v0.5.0`](CHANGELOG.md)** (26 December). `vexproof check-injection` runs 36 attacks offline on every pull request, 8 of them through the MCP server, with a scripted model that obeys all of them; on real models, [0 of 36 attacks on picks and 4 of 47 on path review worked](eval/results/injection-baseline.md) at first, [0 of 48 on path review](eval/results/injection-after-facts.md) after a fix, [0 of 23 on Claude Code](eval/results/injection-claude-code.md), and none got a wrong clear with any of three pairs of Claude models. It also found a file leak, fixed in [`v0.4.1`](CHANGELOG.md). What is controlled, measured and still open is in the [threat model](docs/design.md#security-and-threat-model) |
-| 5: Release | **In progress.** The rules of the held-out evaluation are fixed ([ADR 0028](docs/adr/0028-evaluation-rules.md)); the held-out labels are finished and [sealed](https://github.com/henrymbuguak/py-reachability-bench/blob/main/SEALED.md), and the evaluation ran on the frozen [`v1.0.0-rc.1`](CHANGELOG.md): 4 of 7 checked clears were wrong ([record](eval/results/v1.0.0-rc.1/held-out-run.md)). The cause is fixed in [`v0.6.0`](CHANGELOG.md) ([ADR 0029](docs/adr/0029-programs-that-python-code-starts-are-use.md)). 31 of the 33 wrong "never loaded" claims on open alerts are corrected too ([ADR 0023](docs/adr/0023-deploy-commands-are-entry-points.md)). Modules that load without an import that names them are now followed too ([ADR 0031](docs/adr/0031-modules-loaded-without-an-import.md)). `v1.0.0` waits for a better result on 25 new projects, with a target fixed in advance ([ADR 0030](docs/adr/0030-what-v1-has-to-show.md)). The projects are [chosen](https://github.com/henrymbuguak/py-reachability-bench/blob/main/selection/README.md), and the code is frozen as [`v1.0.0-rc.2`](CHANGELOG.md); next are the sealed runs, the one evaluation run and the blind labels |
+| 5: Release | **In progress.** The rules of the held-out evaluation are fixed ([ADR 0028](docs/adr/0028-evaluation-rules.md)); the held-out labels are finished and [sealed](https://github.com/henrymbuguak/py-reachability-bench/blob/main/SEALED.md), and the evaluation ran on the frozen [`v1.0.0-rc.1`](CHANGELOG.md): 4 of 7 checked clears were wrong ([record](eval/results/v1.0.0-rc.1/held-out-run.md)). The cause is fixed in [`v0.6.0`](CHANGELOG.md) ([ADR 0029](docs/adr/0029-programs-that-python-code-starts-are-use.md)). 31 of the 33 wrong "never loaded" claims on open alerts are corrected too ([ADR 0023](docs/adr/0023-deploy-commands-are-entry-points.md)). Modules that load without an import that names them are now followed too ([ADR 0031](docs/adr/0031-modules-loaded-without-an-import.md)). The target for `v1.0.0` was fixed in advance ([ADR 0030](docs/adr/0030-what-v1-has-to-show.md)), and [`v1.0.0-rc.2`](CHANGELOG.md) missed it on 25 new projects: 3 of 16 checked clears were wrong, and the "never loaded" bound was 12.4% instead of below 10% ([record](eval/results/v1.0.0-rc.2/held-out-run.md)). Next are fixes for the two causes. `v1.0.0` waits for another set of new projects |
 
 ## Project layout
 

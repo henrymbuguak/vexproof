@@ -57,6 +57,13 @@ them open. Runs could check 263 of these, in 94 groups. ADR 0028 already measure
 8. **Everything else in ADR 0028 stays,** and so do the dataset's rules for keeping the two sides apart
    (`HELD-OUT.md`).
 
+## Outcome
+
+*(Added on 2026-12-31, after the evaluation.)* `v1.0.0-rc.2` missed both parts of the target. Of the "never loaded"
+claims, 4 of 118 were wrong, in 3 of 60 groups: a bound of 12.4%. Of the clears, 3 of 16 were wrong, in 1 of 3 groups. The
+result is published unchanged in [`eval/results/v1.0.0-rc.2/`](../../eval/results/v1.0.0-rc.2/held-out-run.md), with the causes in
+[docs/benchmark.md](../benchmark.md#held-out-results). `v1.0.0` waits, and the 25 projects are tuning projects now.
+
 ## Commands
 
 *(Added on 2026-12-30, before the search for new projects ran.)* Three commands carry out point 6. The release

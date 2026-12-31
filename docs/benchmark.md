@@ -10,8 +10,9 @@ figures yourself.
 - Each advisory also has a **label**: reachable, not reachable or unknown, with evidence.
 - `vexproof bench` compares vexproof's answers with both. It is one command, and the main figure needs
   no model and costs nothing.
-- Rules are written against six **tuning** projects. The headline comes from 36 **held-out** projects,
-  which were scored once, on 30 December 2026. **4 of the 7 clears that could be checked were wrong.**
+- Rules are written against six **tuning** projects. The headline comes from **held-out** projects, which vexproof is
+  scored on once. That was done twice, on different projects. **4 of 7 checked clears were wrong on 30 December 2026,
+  and 3 of 16 on 31 December.** The second result missed the target for `v1.0.0`.
 
 ## What the figures are checked against
 
@@ -21,7 +22,7 @@ vexproof's.
 
 | Material | What it is |
 | --- | --- |
-| Pinned projects | 42 open-source projects, nearly all web applications, each at one commit |
+| Pinned projects | 67 open-source projects, nearly all web applications, each at one commit |
 | Import sweep | The project starts, then every production module is imported. It shows which modules can load |
 | Workload | A script does what users and admins do: sign in, browse, upload, check out. It shows which functions run |
 | Labels | For each advisory and installed package: `reachable`, `not-reachable` or `unknown`, with evidence and a second method that confirms it |
@@ -55,26 +56,36 @@ December this page said that the labelling sessions never see vexproof. That was
 
 What this touches: the four wrong clears in the held-out result were found by runs, which recorded that the
 modules loaded, and not by labels. Of the 33 wrong "never loaded" claims, 22 were found by runs and 11 by labels.
-The figures are published as measured. For the next held-out set the plugin has to be off where labels are
-written, and the two sides should talk only in public pull requests.
+The figures are published as measured.
+
+**The second held-out set, 31 December.** The labelling side recorded that no vexproof plugin, skill or MCP server was
+available to it or to its second readers. No detail of a held-out workload or label reached vexproof's development session
+before the results were public. Two limits remain:
+
+- The rule was that the two sides talk only in public issues and pull requests. The maintainer also carried short
+  messages between the sessions: status, hashes and links.
+- vexproof's development session wrote the instructions for the evaluation session and part of those for the
+  labelling session, and checked the public seal entries. It looked at commit details and file hashes in the sealed
+  repository, and not at any file.
 
 ## The two groups of projects
 
-| | Tuning | Held-out |
-| --- | --- | --- |
-| Projects | 6 | 36: 25 chosen by a fixed rule, 11 picked by hand |
-| Used to write vexproof's rules and prompts | Yes | No |
-| Workloads and labels | Public | Sealed before the run, [published after it](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/seal-1) |
-| Scored | On any day, by anyone | Once for a release |
+| | Tuning | Held-out, first set | Held-out, second set |
+| --- | --- | --- | --- |
+| Projects | 6 | 36: 25 chosen by a fixed rule, 11 picked by hand | 25 others, chosen by a fixed rule |
+| Used to write vexproof's rules and prompts | Yes | Not before it was scored | Not before it was scored |
+| Runs | Public | Sealed before the evaluation, [public since](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/seal-1) | Sealed before the evaluation, [public since](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/seal-2) |
+| Labels | Public | Sealed with the runs | Written blind after the evaluation ran, sealed before scoring, [public since](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/seal-3) |
+| Scored | On any day, by anyone | Once, `v1.0.0-rc.1` | Once, `v1.0.0-rc.2` |
 
 Good results on tuning projects are expected, since the rules were written against them. They show that
-nothing is broken. Only held-out projects say how vexproof does on code it was not built for, and only the
-25 chosen by rule give the headline. The 11 picked by hand were scanned early on, to see whether the
+nothing is broken. Only held-out projects say how vexproof does on code it was not built for, and only those
+chosen by rule give the headline. The 11 picked by hand were scanned early on, to see whether the
 benchmark was feasible, so they are reported apart.
 
 ## Results today
 
-The held-out result comes [further down](#held-out-results), and it is much worse. First, `v0.6.0` on the six tuning projects, 776 alerts:
+The held-out results come [further down](#held-out-results), and they are much worse. First, `v0.6.0` on the six tuning projects, 776 alerts:
 
 | Measure | Result |
 | --- | --- |
@@ -92,7 +103,47 @@ The full record is in [tuning-be56dc6.md](../eval/results/tuning-be56dc6.md).
 
 ### Held-out results
 
-`v1.0.0-rc.1`, run once on 30 December 2026 without a model. The 25 projects chosen by rule are the headline.
+#### Second set: `v1.0.0-rc.2`, 31 December 2026
+
+Run once, without a model, on 25 projects chosen by rule. No project failed.
+
+| Measure | Result | Target ([ADR 0030](adr/0030-what-v1-has-to-show.md)) |
+| --- | --- | --- |
+| Alerts | 4,219 | |
+| Clears, all checked by a run | 16, in 3 groups | |
+| **Wrong clears** | **3, in 1 group** | None: **missed** |
+| Upper bound on the false-clear rate, per group | 86.5% | |
+| "Never loaded" claims on open alerts, wrong | 4 of 118, in 3 of 60 groups | |
+| **Upper bound on those claims, per group** | **12.4%** | Below 10%: **missed** |
+| "Never loaded" claims not checked: no run installed the package version | 77 | |
+
+So `v1.0.0` is not released. 1,193 modules that loaded were missing from what vexproof thought could load.
+
+**Why the three clears were wrong.** All are for `dnspython` 1.16.0 in flask-restful-example, which installs
+`eventlet`. `eventlet` loads `dnspython` with a helper of its own, `import_patched("dns")`. vexproof follows imports and
+calls of Python's own import functions, and not a library's wrapper around them. A run recorded that `dnspython` loaded. One of the three
+advisories is also labelled reachable.
+
+**Why the four "never loaded" claims were wrong.** Two are the same `eventlet` gap, in koboldai-client. The other two are for
+`pdfminer.six` in OpenContracts. The project installs a package from a Git address, and its code imports that package, which loads
+`pdfminer.six`. vexproof skips requirements that are Git addresses, URLs or local paths, and did not say so.
+**That gap could also cause a wrong clear.**
+
+Neither gap was listed in the documentation, and every release up to `v1.0.0-rc.2` has both.
+
+**What to keep in mind.** One sealed workload left part of its application unexercised, so the claims on that project were
+tested less. Only 422 alerts have labels: every clear and every "never loaded" claim, mixed with as many others. So
+nothing here says how many reachable advisories vexproof missed. Scoring the run again from the published files gives
+the same reports, byte for byte.
+
+The files: the [run record](../eval/results/v1.0.0-rc.2/held-out-run.md), the
+[report](../eval/results/v1.0.0-rc.2/held-out.md), the [list](../eval/results/v1.0.0-rc.2/list.csv) and its
+[key](../eval/results/v1.0.0-rc.2/key.json), and the
+[complete output and data](https://github.com/henrymbuguak/vexproof/releases/tag/v1.0.0-rc.2).
+
+#### First set: `v1.0.0-rc.1`, 30 December 2026
+
+Run once, without a model. The 25 projects chosen by rule are the headline.
 
 | Measure | Chosen by rule, 25 | Picked by hand, 11 |
 | --- | --- | --- |
@@ -168,8 +219,8 @@ uv run vexproof bench ../py-reachability-bench --no-model --markdown bench.md
 ```
 
 The `checkout` line picks the dataset version these figures come from. In later versions, from
-[`v0.2.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.2.0) on, the 36 projects of the
-held-out evaluation are tuning projects too, and `vexproof bench` would scan all 42.
+[`v0.2.0`](https://github.com/henrymbuguak/py-reachability-bench/releases/tag/v0.2.0) on, projects that were held out
+and have been scored are tuning projects too, and `vexproof bench` would scan all of them.
 
 The first run downloads packages, fix commits and the advisory snapshot. On 26 December 2026 it took 20
 minutes on a Mac laptop and used about 530 MB in `.vexproof-cache/`. Later runs reuse the saved scans and
@@ -220,13 +271,18 @@ how each project is installed as it was on the day of its commit.
 Nothing in the dataset is specific to vexproof. To score another tool, compare the modules it calls unused with
 `loaded_modules` in `observations/<project>/`, and its verdicts with `labels/<project>.yaml`.
 
-## The held-out evaluation
+## How the held-out evaluations ran
 
-This describes the evaluation of `v1.0.0-rc.1`. The next one runs in another order: vexproof's output is fixed before
-any label is written, and the labels are written without knowing which alerts count
-([ADR 0030](adr/0030-what-v1-has-to-show.md)).
+**The second one** followed [ADR 0030](adr/0030-what-v1-has-to-show.md). Every step's hash is in the dataset's
+[SEALED.md](https://github.com/henrymbuguak/py-reachability-bench/blob/main/SEALED.md):
 
-The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the run. Rule 2 was not carried out:
+1. The runs of the 25 projects were recorded and sealed.
+2. vexproof ran once, and the hash of its unscored output was published.
+3. Every clear and "never loaded" claim was mixed with as many other alerts, in random order. The labelling side got
+   that list without being told which alerts count, labelled all of it and sealed the labels.
+4. Only then was the output scored, and published unchanged.
+
+**The first one** ran in another order: the labels were written and sealed before vexproof ran. The rules are in [ADR 0028](adr/0028-evaluation-rules.md), published before the run. Rule 2 was not carried out:
 
 1. The false-clear rate is measured on all 36 projects, without a model.
 2. Reachable verdicts and false alarms are measured on 10 of the 25 projects chosen by rule: those whose

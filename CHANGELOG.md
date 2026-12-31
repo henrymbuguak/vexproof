@@ -3,14 +3,31 @@
 Releases are tags on `develop`. `main` stays frozen at `v0.1.0`, the hackathon version
 (ADR 0021). Each release has a results file under `eval/results/`.
 
+## Unreleased
+
+### Known problems
+
+- **A clear of `dnspython` can be wrong if `eventlet` is installed.** `eventlet` loads it through a helper that vexproof does
+  not follow. The held-out evaluation of `v1.0.0-rc.2` found it: 3 of 16 checked clears were wrong
+  ([results](docs/benchmark.md#held-out-results)).
+- **Packages installed from a Git address, a URL or a local path are skipped without a warning,** so a package that
+  only they load can be cleared by mistake. In the same evaluation this made two "never loaded" claims wrong.
+
+  Every release so far has both. **Check the clears you have approved** if either applies to your project.
+
+### Measured
+
+- `v1.0.0-rc.2` missed the target of [ADR 0030](docs/adr/0030-what-v1-has-to-show.md) on 25 new projects, so `v1.0.0` is not
+  released. The bound on "never loaded" claims was 12.4%, and it had to be below 10%.
+
 ## 1.0.0-rc.2 - Frozen for the second held-out evaluation
 
 The second release candidate for `v1.0.0`, tagged so that the evaluation on 25 projects not seen before runs on code
-that cannot change afterwards. That evaluation has not run yet, and `v1.0.0` follows only if it meets the target of
-[ADR 0030](docs/adr/0030-what-v1-has-to-show.md). On the tuning set every verdict is the same as in `v0.6.0`
+that cannot change afterwards. `v1.0.0` was to follow only if it met the target of
+[ADR 0030](docs/adr/0030-what-v1-has-to-show.md). It did not ([results](docs/benchmark.md#held-out-results)). On the tuning set every verdict is the same as in `v0.6.0`
 ([results](eval/results/tuning-d96bb8c.md)).
 
-**For everyday use, stay on `v0.6.0` or wait for `v1.0.0`.** The GitHub Actions example still points at `v0.6.0`.
+**For everyday use, stay on `v0.6.0`.** The GitHub Actions example still points at it.
 
 ### Added
 
